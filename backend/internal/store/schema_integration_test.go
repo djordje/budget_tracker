@@ -160,6 +160,45 @@ func TestMigration0009RollsBackInvalidLegacyRows(t *testing.T) {
 	}
 }
 
+func TestMigration0011PreservesLegacySpending(t *testing.T) {
+	pool := testdb.NewWithMigrations(t, migrationsThrough(t, 10))
+	ctx := context.Background()
+	householdID := insertHousehold(t, pool, "Home")
+	userID := insertUser(t, pool, "Member", "User")
+	insertMembership(t, pool, householdID, userID)
+	require.NoError(t, insertEntry(pool, "spendings", householdID, &userID))
+
+	applied, err := store.Migrate(ctx, pool, migrationsThrough(t, 11), "migrations")
+	require.NoError(t, err)
+	require.Len(t, applied, 1)
+	dictionary, err := pool.Query(ctx, `SELECT * FROM spending_categories ORDER BY code`)
+	require.NoError(t, err)
+	require.Len(t, dictionary.FieldDescriptions(), 1)
+	assert.Equal(t, "code", dictionary.FieldDescriptions()[0].Name)
+	codes, err := pgx.CollectRows(dictionary, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.Len(t, codes, 19)
+	assert.Contains(t, codes, "other")
+	assert.NotContains(t, codes, "uncategorized")
+	var amount int64
+	var currency, date string
+	var category *string
+	var owner uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, `SELECT amount_minor, currency_code, entry_date::text, user_id, category_code
+		FROM spendings WHERE household_id = $1`, householdID).Scan(&amount, &currency, &date, &owner, &category))
+	assert.Equal(t, int64(1000), amount)
+	assert.Equal(t, "RSD", currency)
+	assert.Equal(t, "2026-01-01", date)
+	assert.Equal(t, userID, owner)
+	assert.Nil(t, category)
+	require.NoError(t, insertEntry(pool, "spendings", householdID, &userID))
+	_, err = pool.Exec(ctx, `UPDATE spendings SET category_code = 'unknown' WHERE household_id = $1`, householdID)
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	assert.Equal(t, "23503", pgErr.Code)
+	assert.Equal(t, "spendings_category_fk", pgErr.ConstraintName)
+}
+
 func seedNonMemberIncome(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 
