@@ -81,13 +81,13 @@ func (s *Service) entriesForRangeKind(
 	rows, err := db.Query(ctx, fmt.Sprintf(`
 		SELECT e.id, e.household_id, e.user_id, e.amount_minor, e.currency_code,
 		       c.minor_units, e.entry_date, e.description, e.created_at, e.updated_at,
-		       COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
+		       COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), %s
 		FROM %s e
 		JOIN currencies c ON c.code = e.currency_code
 		LEFT JOIN users u ON u.id = e.user_id
 		WHERE %s
 		ORDER BY e.entry_date, e.created_at, e.id`,
-		kind.table(), strings.Join(conditions, " AND ")),
+		kind.categoryProjection(), kind.table(), strings.Join(conditions, " AND ")),
 		args...)
 	if err != nil {
 		return nil, fmt.Errorf("list %s for report: %w", kind, err)

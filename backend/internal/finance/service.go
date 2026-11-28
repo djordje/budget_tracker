@@ -116,6 +116,7 @@ type Entry struct {
 	CurrencyMinorUnits int32
 	EntryDate          time.Time
 	Description        *string
+	CategoryCode       *string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }
@@ -151,6 +152,7 @@ type CreateParams struct {
 	EntryDate     time.Time
 	Description   string
 	HouseholdWide bool
+	Category      CategoryChange
 }
 
 // UpdateParams contains optional entry changes. Nil fields remain unchanged;
@@ -163,6 +165,7 @@ type UpdateParams struct {
 	CurrencyCode *string
 	EntryDate    *time.Time
 	Description  *string
+	Category     CategoryChange
 }
 
 // ListParams filters and paginates one entry kind.
@@ -252,6 +255,9 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (Entry, error
 	if descriptionMessage != nil {
 		validation.add("description", descriptionMessage.text)
 	}
+	if err := s.validateCategory(ctx, params.Kind, params.Category, validation); err != nil {
+		return Entry{}, err
+	}
 	if len(validation.Fields) > 0 {
 		return Entry{}, validation
 	}
@@ -271,12 +277,18 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (Entry, error
 	entry.EntryDate = entryDate
 	entry.Description = description
 
+	columns, values := "household_id, user_id, amount_minor, currency_code, entry_date, description", "$1, $2, $3, $4, $5::date, $6"
+	args := []any{entry.HouseholdID, entry.UserID, entry.AmountMinor, entry.CurrencyCode,
+		entry.EntryDate.Format(entryDateLayout), entry.Description}
+	if params.Kind == KindSpending && params.Category.Present {
+		entry.CategoryCode = params.Category.Code
+		columns += ", category_code"
+		values += ", $7"
+		args = append(args, entry.CategoryCode)
+	}
 	err = s.pool.QueryRow(ctx, fmt.Sprintf(`
-		INSERT INTO %s (household_id, user_id, amount_minor, currency_code, entry_date, description)
-		VALUES ($1, $2, $3, $4, $5::date, $6)
-		RETURNING id, created_at, updated_at`, params.Kind.table()),
-		entry.HouseholdID, entry.UserID, entry.AmountMinor, entry.CurrencyCode,
-		entry.EntryDate.Format(entryDateLayout), entry.Description,
+		INSERT INTO %s (%s) VALUES (%s)
+		RETURNING id, created_at, updated_at`, params.Kind.table(), columns, values), args...,
 	).Scan(&entry.ID, &entry.CreatedAt, &entry.UpdatedAt)
 	if err != nil {
 		return Entry{}, fmt.Errorf("insert entry: %w", err)
@@ -376,19 +388,26 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (Entry, error
 			description = normalized
 		}
 	}
+	if err := s.validateCategory(ctx, params.Kind, params.Category, validation); err != nil {
+		return Entry{}, err
+	}
 	if len(validation.Fields) > 0 {
 		return Entry{}, validation
 	}
 
-	var updatedAt time.Time
+	args := []any{current.ID, amountMinor, currency.Code, entryDate.Format(entryDateLayout), description, current.HouseholdID}
+	categoryAssignment := ""
+	if params.Kind == KindSpending && params.Category.Present {
+		categoryAssignment = ", category_code = $7"
+		args = append(args, params.Category.Code)
+	}
 	err = s.pool.QueryRow(ctx, fmt.Sprintf(`
-		UPDATE %s
+		UPDATE %s e
 		SET amount_minor = $2, currency_code = $3, entry_date = $4::date,
-		    description = $5, updated_at = now()
-		WHERE id = $1
-		RETURNING updated_at`, params.Kind.table()),
-		current.ID, amountMinor, currency.Code, entryDate.Format(entryDateLayout), description,
-	).Scan(&updatedAt)
+		    description = $5, updated_at = now()%s
+		WHERE id = $1 AND household_id = $6
+		RETURNING updated_at, %s`, params.Kind.table(), categoryAssignment, params.Kind.categoryProjection()), args...,
+	).Scan(&current.UpdatedAt, &current.CategoryCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Entry{}, ErrNotFound
 	}
@@ -401,7 +420,6 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (Entry, error
 	current.CurrencyMinorUnits = currency.MinorUnits
 	current.EntryDate = entryDate
 	current.Description = description
-	current.UpdatedAt = updatedAt
 	return current, nil
 }
 
@@ -500,13 +518,13 @@ func (s *Service) List(ctx context.Context, params ListParams) (ListResult, erro
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT e.id, e.household_id, e.user_id, e.amount_minor, e.currency_code,
 		       c.minor_units, e.entry_date, e.description, e.created_at, e.updated_at,
-		       COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
+		       COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), %s
 		FROM %s e
 		JOIN currencies c ON c.code = e.currency_code
 		LEFT JOIN users u ON u.id = e.user_id
 		WHERE %s
 		ORDER BY e.entry_date DESC, e.created_at DESC, e.id DESC
-		LIMIT $%d OFFSET $%d`, table, where, len(args)+1, len(args)+2),
+		LIMIT $%d OFFSET $%d`, params.Kind.categoryProjection(), table, where, len(args)+1, len(args)+2),
 		listArgs...)
 	if err != nil {
 		return ListResult{}, fmt.Errorf("list entries: %w", err)
@@ -563,11 +581,11 @@ func (s *Service) loadEntry(ctx context.Context, kind Kind, id int64) (Entry, er
 	row := s.pool.QueryRow(ctx, fmt.Sprintf(`
 		SELECT e.id, e.household_id, e.user_id, e.amount_minor, e.currency_code,
 		       c.minor_units, e.entry_date, e.description, e.created_at, e.updated_at,
-		       COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
+		       COALESCE(u.first_name, ''), COALESCE(u.last_name, ''), %s
 		FROM %s e
 		JOIN currencies c ON c.code = e.currency_code
 		LEFT JOIN users u ON u.id = e.user_id
-		WHERE e.id = $1`, kind.table()), id)
+		WHERE e.id = $1`, kind.categoryProjection(), kind.table()), id)
 	entry, err := scanEntry(row, kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Entry{}, ErrNotFound
@@ -584,7 +602,7 @@ func scanEntry(row pgx.Row, kind Kind) (Entry, error) {
 	if err := row.Scan(
 		&entry.ID, &entry.HouseholdID, &entry.UserID, &entry.AmountMinor, &entry.CurrencyCode,
 		&minorUnits, &entry.EntryDate, &entry.Description, &entry.CreatedAt, &entry.UpdatedAt,
-		&entry.OwnerFirstName, &entry.OwnerLastName,
+		&entry.OwnerFirstName, &entry.OwnerLastName, &entry.CategoryCode,
 	); err != nil {
 		return Entry{}, err
 	}
