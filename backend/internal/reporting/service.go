@@ -53,6 +53,26 @@ type Summary struct {
 	MissingEntryCount  int
 	Complete           bool
 	MissingRates       []MissingRate
+	SpendingCategories []SpendingCategoryTotal
+}
+
+// SpendingCategoryTotal counts all entries in a bucket and totals only those converted.
+type SpendingCategoryTotal struct {
+	CategoryCode       *string
+	AmountMinor        int64
+	EntryCount         int
+	IncludedEntryCount int
+	MissingEntryCount  int
+}
+
+// Complete reports whether all entries in the bucket could be converted.
+func (b SpendingCategoryTotal) Complete() bool {
+	return b.MissingEntryCount == 0
+}
+
+// DisplayAmount formats the converted subtotal for HTML.
+func (b SpendingCategoryTotal) DisplayAmount(minorUnits int32) string {
+	return finance.DisplayAmount(b.AmountMinor, minorUnits)
 }
 
 // IncomeString formats income without grouping for APIs.
@@ -143,16 +163,31 @@ func (s *Service) Summary(ctx context.Context, params SummaryParams) (Summary, e
 	}
 
 	summary := Summary{
-		From:              from.Format(exactDateLayout),
-		To:                to.Format(exactDateLayout),
-		Scope:             params.Scope,
-		DisplayCurrency:   display.Code,
-		DisplayMinorUnits: display.MinorUnits,
-		EntryCount:        len(entries),
-		MissingRates:      make([]MissingRate, 0),
+		From:               from.Format(exactDateLayout),
+		To:                 to.Format(exactDateLayout),
+		Scope:              params.Scope,
+		DisplayCurrency:    display.Code,
+		DisplayMinorUnits:  display.MinorUnits,
+		EntryCount:         len(entries),
+		MissingRates:       make([]MissingRate, 0),
+		SpendingCategories: make([]SpendingCategoryTotal, 0),
 	}
 	missing := make(map[string]MissingRate)
+	buckets := make(map[string]*SpendingCategoryTotal)
 	for _, entry := range entries {
+		var bucket *SpendingCategoryTotal
+		if entry.Kind == finance.KindSpending {
+			code := "" // Catalog codes are nonempty; the empty key represents SQL NULL.
+			if entry.CategoryCode != nil {
+				code = *entry.CategoryCode
+			}
+			bucket = buckets[code]
+			if bucket == nil {
+				bucket = &SpendingCategoryTotal{CategoryCode: entry.CategoryCode}
+				buckets[code] = bucket
+			}
+			bucket.EntryCount++
+		}
 		var converted int64
 		if entry.CurrencyCode == display.Code {
 			converted = entry.AmountMinor
@@ -166,6 +201,9 @@ func (s *Service) Summary(ctx context.Context, params SummaryParams) (Summary, e
 					EntryDate:        entry.EntryDate.Format(exactDateLayout),
 				}
 				summary.MissingEntryCount++
+				if bucket != nil {
+					bucket.MissingEntryCount++
+				}
 				continue
 			}
 			converted, err = ConvertMinor(entry.AmountMinor, entry.CurrencyMinorUnits, display.MinorUnits, rate)
@@ -186,7 +224,26 @@ func (s *Service) Summary(ctx context.Context, params SummaryParams) (Summary, e
 		if err != nil {
 			return Summary{}, err
 		}
+		if bucket != nil {
+			bucket.AmountMinor, err = addAmount(bucket.AmountMinor, converted)
+			if err != nil {
+				return Summary{}, err
+			}
+			bucket.IncludedEntryCount++
+		}
 		summary.IncludedEntryCount++
+	}
+
+	for code, bucket := range buckets {
+		if code != "" {
+			summary.SpendingCategories = append(summary.SpendingCategories, *bucket)
+		}
+	}
+	sort.Slice(summary.SpendingCategories, func(i, j int) bool {
+		return *summary.SpendingCategories[i].CategoryCode < *summary.SpendingCategories[j].CategoryCode
+	})
+	if bucket := buckets[""]; bucket != nil {
+		summary.SpendingCategories = append(summary.SpendingCategories, *bucket)
 	}
 
 	summary.NetMinor = summary.IncomeMinor - summary.SpendingMinor
