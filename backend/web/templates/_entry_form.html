@@ -29,6 +29,20 @@
 		</div>
 	</div>
 
+	{{ if .IsSpending }}
+		<div class="min-w-0">
+			<label for="category_code" class="field-label">Category <span class="font-normal text-stone-500">(optional)</span></label>
+			<select id="category_code" name="category_code" {{ with index .FieldErrors "category_code" }}aria-invalid="true" aria-describedby="category-code-error"{{ end }} class="field-select">
+				<option value="" {{ if not .CategoryCode }}selected{{ end }}>{{ .UncategorizedLabel }}</option>
+				{{ if .UnknownCategory }}<option value="{{ .CategoryCode }}" selected>Unsupported category</option>{{ end }}
+				{{ range .Categories }}
+					<option value="{{ .Code }}" {{ if eq .Code $.CategoryCode }}selected{{ end }}>{{ .Label }}</option>
+				{{ end }}
+			</select>
+			{{ with index .FieldErrors "category_code" }}<p id="category-code-error" class="field-error">{{ . }}</p>{{ end }}
+		</div>
+	{{ end }}
+
 	<div>
 		<label for="description" class="field-label">Description <span class="font-normal text-stone-500">(optional)</span></label>
 		<textarea id="description" name="description" rows="2" maxlength="500" {{ with index .FieldErrors "description" }}aria-invalid="true" aria-describedby="description-error"{{ end }} class="field-input">{{ .Description }}</textarea>

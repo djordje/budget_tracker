@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"budgettracker/internal/categoryview"
 	"budgettracker/internal/finance"
 	"budgettracker/internal/households"
 )
@@ -38,13 +39,14 @@ type entryListPageData struct {
 }
 
 type entryRow struct {
-	Entry       finance.Entry
-	KindLabel   string
-	IsIncome    bool
-	Attribution string
-	EditURL     string
-	DeleteURL   string
-	CanModify   bool
+	Entry         finance.Entry
+	KindLabel     string
+	IsIncome      bool
+	CategoryLabel string
+	Attribution   string
+	EditURL       string
+	DeleteURL     string
+	CanModify     bool
 }
 
 type entryFormPageData struct {
@@ -57,6 +59,11 @@ type entryFormPageData struct {
 	CurrencyCode          string
 	EntryDate             string
 	Description           string
+	IsSpending            bool
+	CategoryCode          string
+	Categories            []categoryview.Choice
+	UncategorizedLabel    string
+	UnknownCategory       bool
 	HouseholdWide         bool
 	Currencies            []finance.Currency
 	IsAdmin               bool
@@ -77,6 +84,7 @@ type entryFormValues struct {
 	EntryDate     string
 	Description   string
 	HouseholdWide bool
+	Category      finance.CategoryChange
 }
 
 // Entries lists the active household's entries.
@@ -141,7 +149,11 @@ func (h *Handler) Entries(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]entryRow, 0, len(result.Entries))
 	for _, entry := range result.Entries {
-		rows = append(rows, h.toEntryRow(entry, data.User.ID, data.ActiveHousehold.IsAdmin()))
+		row := h.toEntryRow(entry, data.User.ID, data.ActiveHousehold.IsAdmin())
+		if kind == finance.KindSpending {
+			row.CategoryLabel = categoryview.Label(entry.CategoryCode)
+		}
+		rows = append(rows, row)
 	}
 
 	fromValue, toValue := "", ""
@@ -210,12 +222,7 @@ func (h *Handler) newEntry(w http.ResponseWriter, r *http.Request, kind finance.
 	data.Description = ""
 	data.HouseholdWide = false
 	data.ShowAttributionChoice = data.IsAdmin
-	data, err = h.orderCurrencyChoices(r.Context(), data)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
-	h.render(w, r, "entry_form", http.StatusOK, data)
+	h.renderEntryForm(w, r, http.StatusOK, data)
 }
 
 // CreateIncome creates an income from the HTML form.
@@ -240,7 +247,7 @@ func (h *Handler) createEntry(w http.ResponseWriter, r *http.Request, kind finan
 		h.internalError(w, r, err)
 		return
 	}
-	values := entryFormValuesFromRequest(r)
+	values := entryFormValuesFromRequest(r, kind)
 	data = applyEntryFormValues(data, values)
 	data.ShowAttributionChoice = data.IsAdmin
 
@@ -260,6 +267,7 @@ func (h *Handler) createEntry(w http.ResponseWriter, r *http.Request, kind finan
 		EntryDate:     entryDate,
 		Description:   values.Description,
 		HouseholdWide: values.HouseholdWide,
+		Category:      values.Category,
 	})
 	if err != nil {
 		h.renderEntryFormError(w, r, data, err)
@@ -314,14 +322,12 @@ func (h *Handler) editEntry(w http.ResponseWriter, r *http.Request, kind finance
 	if entry.Description != nil {
 		data.Description = *entry.Description
 	}
+	if entry.CategoryCode != nil {
+		data.CategoryCode = *entry.CategoryCode
+	}
 	data.HouseholdWide = entry.IsHouseholdWide()
 	data.ShowAttributionChoice = false
-	data, err = h.orderCurrencyChoices(r.Context(), data)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
-	h.render(w, r, "entry_form", http.StatusOK, data)
+	h.renderEntryForm(w, r, http.StatusOK, data)
 }
 
 // UpdateIncome updates an income from the HTML form.
@@ -360,9 +366,12 @@ func (h *Handler) updateEntry(w http.ResponseWriter, r *http.Request, kind finan
 		h.renderError(w, r, http.StatusNotFound, "Entry not found", "That entry is not available.")
 		return
 	}
-	values := entryFormValuesFromRequest(r)
+	values := entryFormValuesFromRequest(r, kind)
 	data.Action = entryURL(data.ActiveHousehold.ID, kind, id)
 	data.IsEdit = true
+	if entry.CategoryCode != nil {
+		data.CategoryCode = *entry.CategoryCode
+	}
 	data = applyEntryFormValues(data, values)
 	data.HouseholdWide = entry.IsHouseholdWide()
 	data.ShowAttributionChoice = false
@@ -384,6 +393,7 @@ func (h *Handler) updateEntry(w http.ResponseWriter, r *http.Request, kind finan
 		CurrencyCode: &currencyCode,
 		EntryDate:    &entryDate,
 		Description:  &description,
+		Category:     values.Category,
 	})
 	if err != nil {
 		h.renderEntryFormError(w, r, data, err)
@@ -480,6 +490,7 @@ func (h *Handler) entryFormBase(r *http.Request, kind finance.Kind, isEdit bool)
 	return entryFormPageData{
 		pageData:    data,
 		KindLabel:   kindLabel(kind),
+		IsSpending:  kind == finance.KindSpending,
 		Action:      householdURL(household.ID, "/"+kindPlural(kind)),
 		CancelURL:   entryListURL(household.ID, kind, finance.ScopeMine, "", "", 1),
 		Currencies:  currencies,
@@ -488,16 +499,31 @@ func (h *Handler) entryFormBase(r *http.Request, kind finance.Kind, isEdit bool)
 	}, nil
 }
 
-// orderCurrencyChoices puts the current selection first, then the currencies
-// the actor recorded recently in the active household, then the rest of the
-// catalog. It runs only when an entry form is rendered, including validation
-// responses, and never changes which currency is selected.
-func (h *Handler) orderCurrencyChoices(ctx context.Context, data entryFormPageData) (entryFormPageData, error) {
+// loadEntryFormChoices loads choices only when rendering; it never changes
+// the selected currency or category.
+func (h *Handler) loadEntryFormChoices(ctx context.Context, data entryFormPageData) (entryFormPageData, error) {
 	recent, err := h.entries.RecentCurrencies(ctx, data.ActiveHousehold.ID, data.User.ID)
 	if err != nil {
 		return data, err
 	}
 	data.Currencies = finance.OrderCurrencies(data.Currencies, data.CurrencyCode, recent)
+	if data.IsSpending {
+		codes, err := h.entries.SpendingCategoryCodes(ctx)
+		if err != nil {
+			return data, err
+		}
+		data.Categories = categoryview.Choices(codes)
+		data.UncategorizedLabel = categoryview.Label(nil)
+		if data.CategoryCode != "" {
+			data.UnknownCategory = true
+			for _, category := range data.Categories {
+				if category.Code == data.CategoryCode {
+					data.UnknownCategory = false
+					break
+				}
+			}
+		}
+	}
 	return data, nil
 }
 
@@ -519,15 +545,14 @@ func (h *Handler) renderEntryFormError(w http.ResponseWriter, r *http.Request, d
 	}
 }
 
-// renderEntryForm renders a form response. Currency choices are ordered here,
-// so successful saves, which redirect, never run the recents query.
+// renderEntryForm renders the page or the HTMX validation fragment.
 func (h *Handler) renderEntryForm(w http.ResponseWriter, r *http.Request, status int, data entryFormPageData) {
-	data, err := h.orderCurrencyChoices(r.Context(), data)
+	data, err := h.loadEntryFormChoices(r.Context(), data)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
 	}
-	if isHTMX(r) {
+	if status != http.StatusOK && isHTMX(r) {
 		h.renderFragment(w, r, "entry_form", "entry_form_panel", http.StatusOK, data)
 		return
 	}
@@ -610,8 +635,16 @@ func entryIDFromPath(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func entryFormValuesFromRequest(r *http.Request) entryFormValues {
+func entryFormValuesFromRequest(r *http.Request, kind finance.Kind) entryFormValues {
+	var category finance.CategoryChange
+	if kind == finance.KindSpending && r.PostForm.Has("category_code") {
+		category.Present = true
+		if code := r.PostForm.Get("category_code"); code != "" {
+			category.Code = &code
+		}
+	}
 	return entryFormValues{
+		Category:      category,
 		Amount:        r.FormValue("amount"),
 		CurrencyCode:  r.FormValue("currency_code"),
 		EntryDate:     r.FormValue("entry_date"),
@@ -625,6 +658,12 @@ func applyEntryFormValues(data entryFormPageData, values entryFormValues) entryF
 	data.CurrencyCode = values.CurrencyCode
 	data.EntryDate = values.EntryDate
 	data.Description = values.Description
+	if values.Category.Present {
+		data.CategoryCode = ""
+		if values.Category.Code != nil {
+			data.CategoryCode = *values.Category.Code
+		}
+	}
 	data.HouseholdWide = values.HouseholdWide
 	return data
 }

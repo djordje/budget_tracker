@@ -253,6 +253,10 @@ func (s currencyEntryService) Currencies(context.Context) ([]finance.Currency, e
 	return s.catalog, nil
 }
 
+func (s currencyEntryService) SpendingCategoryCodes(context.Context) ([]string, error) {
+	return nil, nil
+}
+
 func (s currencyEntryService) RecentCurrencies(context.Context, uuid.UUID, uuid.UUID) ([]string, error) {
 	return s.recent, nil
 }

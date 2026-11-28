@@ -58,6 +58,9 @@
 									<p class="mt-0.5 text-xs wrap-anywhere text-stone-600 sm:text-sm">
 										<time datetime="{{ .Entry.DateString }}">{{ .Entry.DateString }}</time> &middot; {{ .Attribution }}
 									</p>
+									{{ with .CategoryLabel }}
+										<p class="mt-0.5 text-xs font-medium wrap-anywhere text-stone-600 sm:text-sm">{{ . }}</p>
+									{{ end }}
 								</div>
 								<div class="flex min-w-0 flex-col items-end">
 									<p class="max-w-[9rem] text-right font-semibold wrap-anywhere tabular-nums sm:max-w-none sm:text-lg {{ if .IsIncome }}text-emerald-700{{ else }}text-rose-700{{ end }}">

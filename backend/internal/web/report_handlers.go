@@ -5,19 +5,21 @@ import (
 	"net/http"
 	"time"
 
+	"budgettracker/internal/categoryview"
 	"budgettracker/internal/finance"
 	"budgettracker/internal/reporting"
 )
 
 type reportPageData struct {
 	pageData
-	Summary    reporting.Summary
-	Currencies []finance.Currency
-	From       string
-	To         string
-	Currency   string
-	ScopeAll   bool
-	IsAdmin    bool
+	Summary            reporting.Summary
+	SpendingCategories []categoryview.Total
+	Currencies         []finance.Currency
+	From               string
+	To                 string
+	Currency           string
+	ScopeAll           bool
+	IsAdmin            bool
 }
 
 // ReportsPage serves the household summary report.
@@ -90,14 +92,15 @@ func (h *Handler) ReportsPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.render(w, r, "reports", http.StatusOK, reportPageData{
-		pageData:   data,
-		Summary:    summary,
-		Currencies: currencies,
-		From:       fromValue,
-		To:         toValue,
-		Currency:   summary.DisplayCurrency,
-		ScopeAll:   scope == finance.ScopeAll,
-		IsAdmin:    data.ActiveHousehold.IsAdmin(),
+		pageData:           data,
+		Summary:            summary,
+		SpendingCategories: categoryview.Totals(summary.SpendingCategories),
+		Currencies:         currencies,
+		From:               fromValue,
+		To:                 toValue,
+		Currency:           summary.DisplayCurrency,
+		ScopeAll:           scope == finance.ScopeAll,
+		IsAdmin:            data.ActiveHousehold.IsAdmin(),
 	})
 }
 

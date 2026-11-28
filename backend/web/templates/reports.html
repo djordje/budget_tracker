@@ -52,6 +52,29 @@
 		{{ .Summary.IncludedEntryCount }} of {{ .Summary.EntryCount }} entries included in the totals.
 	</div>
 
+	<section aria-labelledby="spending-breakdown" class="mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+		<h2 id="spending-breakdown" class="text-lg font-semibold text-stone-950">Spending by category</h2>
+		{{ if .SpendingCategories }}
+			<ul class="mt-2 divide-y divide-stone-100">
+				{{ range .SpendingCategories }}
+					<li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm">
+						<span class="min-w-0 font-medium wrap-anywhere text-stone-900">{{ .Label }}</span>
+						{{ if .IncludedEntryCount }}
+							<span class="min-w-0 wrap-anywhere tabular-nums">{{ .DisplayAmount $.Summary.DisplayMinorUnits }} {{ $.Summary.DisplayCurrency }}</span>
+						{{ else }}
+							<span class="text-amber-900">No amount could be converted.</span>
+						{{ end }}
+						{{ if not .Complete }}
+							<span class="w-full text-amber-900">{{ .IncludedEntryCount }} of {{ .EntryCount }} entries included.</span>
+						{{ end }}
+					</li>
+				{{ end }}
+			</ul>
+		{{ else }}
+			<p class="mt-2 text-sm text-stone-600">No spending entries in this range.</p>
+		{{ end }}
+	</section>
+
 	{{ if not .Summary.Complete }}
 		<div role="alert" class="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
 			<h2 class="font-semibold">Totals are incomplete</h2>
