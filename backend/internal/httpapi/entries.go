@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,12 +12,14 @@ import (
 	"github.com/google/uuid"
 
 	"budgettracker/internal/auth"
+	"budgettracker/internal/categoryview"
 	"budgettracker/internal/finance"
 )
 
 // EntryService is the finance behavior needed by JSON handlers.
 type EntryService interface {
 	Currencies(ctx context.Context) ([]finance.Currency, error)
+	SpendingCategoryCodes(ctx context.Context) ([]string, error)
 	Create(ctx context.Context, params finance.CreateParams) (finance.Entry, error)
 	Get(ctx context.Context, actorID uuid.UUID, kind finance.Kind, id int64) (finance.Entry, error)
 	Update(ctx context.Context, params finance.UpdateParams) (finance.Entry, error)
@@ -135,7 +138,15 @@ func (h *EntryHandler) create(w http.ResponseWriter, r *http.Request, kind finan
 	}
 
 	var request entryCreateRequest
-	if err := decodeJSON(r, &request); err != nil {
+	var category finance.CategoryChange
+	if kind == finance.KindSpending {
+		var spending spendingCreateRequest
+		if err := decodeJSON(r, &spending); err != nil {
+			WriteDecodeError(w, err)
+			return
+		}
+		request, category = spending.entryCreateRequest, finance.CategoryChange(spending.Category)
+	} else if err := decodeJSON(r, &request); err != nil {
 		WriteDecodeError(w, err)
 		return
 	}
@@ -158,6 +169,7 @@ func (h *EntryHandler) create(w http.ResponseWriter, r *http.Request, kind finan
 		EntryDate:     date,
 		Description:   request.Description,
 		HouseholdWide: request.HouseholdWide,
+		Category:      category,
 	})
 	if err != nil {
 		h.handleError(w, r, err)
@@ -218,7 +230,15 @@ func (h *EntryHandler) update(w http.ResponseWriter, r *http.Request, kind finan
 	}
 
 	var request entryUpdateRequest
-	if err := decodeJSON(r, &request); err != nil {
+	var category finance.CategoryChange
+	if kind == finance.KindSpending {
+		var spending spendingUpdateRequest
+		if err := decodeJSON(r, &spending); err != nil {
+			WriteDecodeError(w, err)
+			return
+		}
+		request, category = spending.entryUpdateRequest, finance.CategoryChange(spending.Category)
+	} else if err := decodeJSON(r, &request); err != nil {
 		WriteDecodeError(w, err)
 		return
 	}
@@ -241,6 +261,7 @@ func (h *EntryHandler) update(w http.ResponseWriter, r *http.Request, kind finan
 		CurrencyCode: request.CurrencyCode,
 		EntryDate:    entryDate,
 		Description:  request.Description,
+		Category:     category,
 	})
 	if err != nil {
 		h.handleError(w, r, err)
@@ -295,6 +316,24 @@ func (h *EntryHandler) Currencies(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, currenciesResponse{Currencies: items})
 }
 
+// SpendingCategories lists the global spending catalog for an authenticated user.
+func (h *EntryHandler) SpendingCategories(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.FromContext(r.Context()); !ok {
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to access this resource.")
+		return
+	}
+	codes, err := h.entries.SpendingCategoryCodes(r.Context())
+	if err != nil {
+		h.handleError(w, r, err)
+		return
+	}
+	items := make([]spendingCategoryJSON, 0, len(codes))
+	for _, category := range categoryview.Choices(codes) {
+		items = append(items, spendingCategoryJSON{Code: category.Code, Label: category.Label})
+	}
+	WriteJSON(w, http.StatusOK, spendingCategoriesResponse{SpendingCategories: items})
+}
+
 func (h *EntryHandler) handleError(w http.ResponseWriter, r *http.Request, err error) {
 	var validation *finance.ValidationError
 	switch {
@@ -341,6 +380,24 @@ type entryUpdateRequest struct {
 	Description  *string `json:"description"`
 }
 
+// The income request types intentionally do not admit this field.
+type spendingCreateRequest struct {
+	entryCreateRequest
+	Category categoryCodeJSON `json:"category_code"`
+}
+
+type spendingUpdateRequest struct {
+	entryUpdateRequest
+	Category categoryCodeJSON `json:"category_code"`
+}
+
+type categoryCodeJSON finance.CategoryChange
+
+func (c *categoryCodeJSON) UnmarshalJSON(data []byte) error {
+	c.Present = true
+	return json.Unmarshal(data, &c.Code)
+}
+
 type entryJSON struct {
 	ID           string  `json:"id"`
 	Kind         string  `json:"kind"`
@@ -353,6 +410,8 @@ type entryJSON struct {
 	Description  *string `json:"description"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at"`
+	// An outer nil omits the field for income; an inner nil renders spending as null.
+	CategoryCode **string `json:"category_code,omitempty"`
 }
 
 type entryResponse struct {
@@ -382,13 +441,27 @@ type currenciesResponse struct {
 	Currencies []currencyJSON `json:"currencies"`
 }
 
+type spendingCategoryJSON struct {
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+type spendingCategoriesResponse struct {
+	SpendingCategories []spendingCategoryJSON `json:"spending_categories"`
+}
+
 func toEntryJSON(entry finance.Entry) entryJSON {
 	var userID *string
 	if entry.UserID != nil {
 		value := entry.UserID.String()
 		userID = &value
 	}
+	var categoryCode **string
+	if entry.Kind == finance.KindSpending {
+		categoryCode = &entry.CategoryCode
+	}
 	return entryJSON{
+		CategoryCode: categoryCode,
 		ID:           strconv.FormatInt(entry.ID, 10),
 		Kind:         string(entry.Kind),
 		HouseholdID:  entry.HouseholdID.String(),

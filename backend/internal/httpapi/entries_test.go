@@ -28,6 +28,10 @@ type stubEntryService struct {
 	list       func(context.Context, finance.ListParams) (finance.ListResult, error)
 }
 
+func (s stubEntryService) SpendingCategoryCodes(context.Context) ([]string, error) {
+	return nil, nil
+}
+
 func (s stubEntryService) Currencies(ctx context.Context) ([]finance.Currency, error) {
 	return s.currencies(ctx)
 }

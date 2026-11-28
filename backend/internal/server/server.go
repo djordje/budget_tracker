@@ -110,6 +110,7 @@ func New(deps Deps) (http.Handler, error) {
 	protected.Handle("GET /api/v1/incomes/{entryID}", httpapi.RequireAuthAPI(entryAPI.GetIncome))
 	protected.Handle("PATCH /api/v1/incomes/{entryID}", httpapi.RequireAuthAPI(entryAPI.UpdateIncome))
 	protected.Handle("DELETE /api/v1/incomes/{entryID}", httpapi.RequireAuthAPI(entryAPI.DeleteIncome))
+	protected.Handle("GET /api/v1/spending-categories", httpapi.RequireAuthAPI(entryAPI.SpendingCategories))
 	protected.Handle("GET /api/v1/spendings", httpapi.RequireAuthAPI(entryAPI.ListSpending))
 	protected.Handle("POST /api/v1/spendings", httpapi.RequireAuthAPI(entryAPI.CreateSpending))
 	protected.Handle("GET /api/v1/spendings/{entryID}", httpapi.RequireAuthAPI(entryAPI.GetSpending))

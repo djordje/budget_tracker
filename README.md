@@ -231,6 +231,7 @@ POST /api/v1/incomes
 GET  /api/v1/incomes/{id}
 PATCH /api/v1/incomes/{id}
 DELETE /api/v1/incomes/{id}
+GET  /api/v1/spending-categories
 GET  /api/v1/spendings
 POST /api/v1/spendings
 GET  /api/v1/spendings/{id}
@@ -278,6 +279,30 @@ descriptions return validation feedback instead of database errors. Failed
 HTMX deletes return an error fragment with the original status rather than a
 success notice.
 
+Spending can have one optional category. **Uncategorized** means no choice was
+made; **Other** (`other`) is a deliberate choice. `GET /api/v1/spending-categories`
+requires authentication but no active household. Its `spending_categories`
+array contains objects like `{"code":"groceries","label":"Groceries"}`, in
+alphabetical order by label with Other last. Labels are default English
+presentation text, not database values. A new code without a label is shown
+verbatim. Treat codes as stable identifiers and tolerate newly added categories
+and unknown codes in responses.
+
+Spending responses include `category_code` (a code or `null`). Resolve labels
+using the catalog; entry responses do not include a category label.
+
+| `category_code` input | Spending POST | Spending PATCH |
+| --- | --- | --- |
+| Omitted | Store `null` | Preserve the current category |
+| `null` | Store `null` | Clear the category |
+| Known code | Set category | Set category |
+| Unknown, blank, wrong case, or padded string | `422 validation_failed` on `category_code` | Same |
+| Non-string, non-null value | `400 invalid_request` | Same |
+
+Income requests reject the field with `400 invalid_request`, even when null;
+income responses do not include it. HTML spending forms default to Uncategorized
+on create; selecting it on edit clears the category.
+
 ## Exchange rates and reports
 
 Households maintain exact-date and monthly exchange rates. Exact-date rates
@@ -289,11 +314,20 @@ integer route and decimal-string JSON representation as entries.
 
 The report page and `GET /api/v1/reports/summary` convert entries into a chosen
 display currency. Each summary is one database snapshot: display options,
-currencies, entries, and rates are read in a read-only `REPEATABLE READ`
-transaction. Totals are incomplete and list the missing currency pairs and
-entry dates when a required rate is unavailable; affected entries are never
-treated as zero. Admins can switch between their data and the whole household;
+currencies, rates, and entries (including category codes) are read in a
+read-only `REPEATABLE READ` transaction. When a required rate is unavailable,
+totals are incomplete and the summary lists the missing currency pairs and
+entry dates; affected entries are never treated as zero. Admins can switch between their data and the whole household;
 members see only their own data.
+
+The summary's `spending_categories` array includes only categories with spending
+in the selected range and scope, in catalog order with Uncategorized last. An
+empty breakdown is `[]`. Each row has `category_code` (`null` for Uncategorized),
+`label`, `amount_minor` and `amount` in the display currency, `entry_count`,
+`included_entry_count`, `missing_entry_count`, and `complete` (no missing
+entries). Bucket amounts sum to `spending_minor` using the same rounded amounts
+as the overall total. Income does not appear in this breakdown. A bucket with
+zero included entries represents an unknown amount, not zero actual spending.
 
 ## Frontend assets
 

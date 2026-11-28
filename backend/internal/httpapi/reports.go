@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"budgettracker/internal/auth"
+	"budgettracker/internal/categoryview"
 	"budgettracker/internal/finance"
 	"budgettracker/internal/reporting"
 )
@@ -114,22 +115,34 @@ func requiredReportDate(w http.ResponseWriter, raw, field string) (time.Time, bo
 }
 
 type summaryJSON struct {
-	From               string            `json:"from"`
-	To                 string            `json:"to"`
-	Scope              string            `json:"scope"`
-	DisplayCurrency    string            `json:"display_currency"`
-	DisplayMinorUnits  int32             `json:"display_minor_units"`
-	IncomeMinor        int64             `json:"income_minor"`
-	SpendingMinor      int64             `json:"spending_minor"`
-	NetMinor           int64             `json:"net_minor"`
-	Income             string            `json:"income"`
-	Spending           string            `json:"spending"`
-	Net                string            `json:"net"`
-	EntryCount         int               `json:"entry_count"`
-	IncludedEntryCount int               `json:"included_entry_count"`
-	MissingEntryCount  int               `json:"missing_entry_count"`
-	Complete           bool              `json:"complete"`
-	MissingRates       []missingRateJSON `json:"missing_rates"`
+	From               string                      `json:"from"`
+	To                 string                      `json:"to"`
+	Scope              string                      `json:"scope"`
+	DisplayCurrency    string                      `json:"display_currency"`
+	DisplayMinorUnits  int32                       `json:"display_minor_units"`
+	IncomeMinor        int64                       `json:"income_minor"`
+	SpendingMinor      int64                       `json:"spending_minor"`
+	NetMinor           int64                       `json:"net_minor"`
+	Income             string                      `json:"income"`
+	Spending           string                      `json:"spending"`
+	Net                string                      `json:"net"`
+	EntryCount         int                         `json:"entry_count"`
+	IncludedEntryCount int                         `json:"included_entry_count"`
+	MissingEntryCount  int                         `json:"missing_entry_count"`
+	Complete           bool                        `json:"complete"`
+	MissingRates       []missingRateJSON           `json:"missing_rates"`
+	SpendingCategories []spendingCategoryTotalJSON `json:"spending_categories"`
+}
+
+type spendingCategoryTotalJSON struct {
+	CategoryCode       *string `json:"category_code"`
+	Label              string  `json:"label"`
+	AmountMinor        int64   `json:"amount_minor"`
+	Amount             string  `json:"amount"`
+	EntryCount         int     `json:"entry_count"`
+	IncludedEntryCount int     `json:"included_entry_count"`
+	MissingEntryCount  int     `json:"missing_entry_count"`
+	Complete           bool    `json:"complete"`
 }
 
 type missingRateJSON struct {
@@ -151,6 +164,19 @@ func toSummaryJSON(summary reporting.Summary) summaryJSON {
 			EntryDate:        rate.EntryDate,
 		})
 	}
+	categories := make([]spendingCategoryTotalJSON, 0, len(summary.SpendingCategories))
+	for _, category := range categoryview.Totals(summary.SpendingCategories) {
+		categories = append(categories, spendingCategoryTotalJSON{
+			CategoryCode:       category.CategoryCode,
+			Label:              category.Label,
+			AmountMinor:        category.AmountMinor,
+			Amount:             finance.FormatAmount(category.AmountMinor, summary.DisplayMinorUnits),
+			EntryCount:         category.EntryCount,
+			IncludedEntryCount: category.IncludedEntryCount,
+			MissingEntryCount:  category.MissingEntryCount,
+			Complete:           category.Complete(),
+		})
+	}
 	return summaryJSON{
 		From:               summary.From,
 		To:                 summary.To,
@@ -168,5 +194,6 @@ func toSummaryJSON(summary reporting.Summary) summaryJSON {
 		MissingEntryCount:  summary.MissingEntryCount,
 		Complete:           summary.Complete,
 		MissingRates:       missing,
+		SpendingCategories: categories,
 	}
 }
