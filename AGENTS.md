@@ -10,6 +10,8 @@ Before changing the product or architecture, read:
 
 Keep the active plan current when decisions change. Follow its timestamped naming convention for new plans; do not create a new file for ordinary revisions.
 
+When asked to write or substantially revise an implementation plan, follow `.agents/skills/implementation-plan/SKILL.md`.
+
 ## Technology and local environment
 
 - Use Go for the backend and PostgreSQL for persistence.
