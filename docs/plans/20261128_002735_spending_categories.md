@@ -1,4 +1,4 @@
-Status: In progress
+Status: Complete
 
 # Spending categories MVP
 
@@ -19,7 +19,7 @@ Answer “how much did I spend on groceries, coffee shops, or transportation ove
 - A new spending form defaults to Uncategorized, so amount-only capture with the existing date, currency, and attribution defaults still works. Do not add category recents or automatic suggestions in this pass. If finding a category later becomes tedious, revisit the [currency recents pattern](./20261124_223027_household_currency_choices.md) without automatically changing the selection.
 - Non-goals are household-specific categories or ordering, automatic classification, category filtering/search, per-category budgets, exports, income categories, parent-category storage, and a new dashboard.
 
-## Proposed launch catalog
+## Launch catalog
 
 The implementation request approves the following codes and default English labels. Seed only the codes. The picker and catalog endpoint sort named categories alphabetically by label and pin Other last. The discussion areas are not stored parent categories.
 
@@ -170,3 +170,9 @@ Deliver these slices in order, with each commit buildable and accompanied by its
 5. **HTML and smoke check.** Add the picker, list labels, and accessible report breakdown for full-page and HTMX paths. Test default Uncategorized, explicit Other, clearing on edit, validation preservation, long-label mobile-safe markup, amount-only spending, and unchanged income forms. Manually record a coffee purchase, one untouched entry, and one Other entry; verify all three buckets, then reclassify the untouched entry and confirm only the distribution changes. Include an all-missing-rate bucket in the smoke check.
 
 Run `mise run test` and the affected PostgreSQL integration package per slice (`store`, `finance`, `reporting`, or `server` as appropriate); check HTML formatting for the HTML slice. Run `mise run check:all` and the browser smoke for final validation. Apply and verify 0011 in the dev database before handing off for retest. Update this plan in place when milestones complete.
+
+## Delivery and validation
+
+- The five implementation commits, in order, are `2cf8b0b` (migration), `8dc9f42` (finance), `337710a` (reporting), `0d4c70c` (API and shared label mapper), and `4eb3bc0` (HTML). The affected PostgreSQL integration package and unit suite passed at each slice, as did the staged pre-commit checks.
+- `mise run check:all` passed on the delivered application. A scripted 375 px Chromium smoke run exercised the form and report in a fresh database: Coffee shops, Other and Uncategorized rendered separately, the all-missing USD Travel bucket did not show a zero amount, and reclassifying Uncategorized changed the Coffee shops subtotal from 12.00 to 18.00 RSD without changing the 23.00 RSD overall total.
+- `mise run db:migrate` applied the revised 0011 to the dev database. `mise run db:status` showed it applied, and a direct check confirmed a single `code` column, 19 seeded codes, and all nine pre-existing spending entries preserved as Uncategorized.
