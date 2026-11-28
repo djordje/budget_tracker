@@ -1,8 +1,8 @@
-Status: Proposed
+Status: In progress
 
 # Spending categories MVP
 
-No category behavior is implemented yet.
+The revised implementation uses a codes-only database dictionary. The earlier uncommitted draft was rolled back in the dev database after verifying that no spending had been categorized; all existing spending rows were preserved.
 
 ## Context and goal
 
@@ -15,13 +15,13 @@ Answer “how much did I spend on groceries, coffee shops, or transportation ove
 - A spending entry has zero or one category, and its whole amount belongs to that category. Description remains optional and independent. There are no splits, tags, overlapping Dining choice, or income categories.
 - **Other** is a deliberate final choice meaning that nothing fits. **Uncategorized** means no choice was made. Store Other as `other`; store Uncategorized as SQL `NULL`, never as a seeded pseudo-category. Reports show both, and neither removes an entry from spending totals or counts.
 - Existing spending remains Uncategorized. Do not backfill it or create a review queue.
-- Use one fixed global catalog. Codes are stable public identifiers. Labels may be corrected only through a later migration; there is no runtime catalog editing.
+- Use one fixed global catalog. Codes are stable public identifiers. Labels are presentation text, not database data; future localization or copy changes must not require a migration. There is no runtime catalog editing, and localization itself is out of scope.
 - A new spending form defaults to Uncategorized, so amount-only capture with the existing date, currency, and attribution defaults still works. Do not add category recents or automatic suggestions in this pass. If finding a category later becomes tedious, revisit the [currency recents pattern](./20261124_223027_household_currency_choices.md) without automatically changing the selection.
 - Non-goals are household-specific categories or ordering, automatic classification, category filtering/search, per-category budgets, exports, income categories, parent-category storage, and a new dashboard.
 
 ## Proposed launch catalog
 
-The following codes and labels are the seed contract, subject to the approval gate below. The picker and catalog endpoint sort named categories alphabetically by label and pin Other last. The discussion areas are not stored parent categories.
+The implementation request approves the following codes and default English labels. Seed only the codes. The picker and catalog endpoint sort named categories alphabetically by label and pin Other last. The discussion areas are not stored parent categories.
 
 | Area | Code | Label | Boundary |
 | --- | --- | --- | --- |
@@ -45,27 +45,27 @@ The following codes and labels are the seed contract, subject to the approval ga
 | Household care | `childcare_education` | Childcare & education | Childcare, school, tuition, and education supplies. |
 | No fit | `other` | Other | A deliberate choice when no named purpose fits; no description is required. |
 
-**Approval gate:** confirm the 18 named purposes plus Other before seeding. This proposal recommends including Pets and Childcare & education because they are distinct, recurring household expenses that would otherwise make Other a routine catch-all. Fitness & sports remains within Leisure & entertainment. After launch, inspect repeated types of purchases intentionally marked Other where descriptions are available, rather than expanding the catalog based on Other's total value alone.
+The catalog includes 18 named purposes plus Other. Pets and Childcare & education are distinct, recurring household expenses that would otherwise make Other a routine catch-all. Fitness & sports remains within Leisure & entertainment. After launch, inspect repeated types of purchases intentionally marked Other where descriptions are available, rather than expanding the catalog based on Other's total value alone.
 
 ## Schema and catalog architecture
 
-1. Add `0011_spending_categories.sql`, or renumber it if another migration lands first. Create `spending_categories` with a lowercase snake-case `code text` primary key and a nonblank `label text`. Runtime timestamps are unnecessary because the catalog has no runtime editing. Seed the approved rows with `INSERT … ON CONFLICT (code) DO NOTHING`, following [`0004_currencies.sql`](../../backend/db/migrations/0004_currencies.sql).
+1. Add `0011_spending_categories.sql`, or renumber it if another migration lands first. Create `spending_categories` with only a lowercase snake-case `code text` primary key. Do not store labels or timestamps. Seed the approved codes with `INSERT … ON CONFLICT (code) DO NOTHING`, following [`0004_currencies.sql`](../../backend/db/migrations/0004_currencies.sql).
 2. Add nullable `spendings.category_code text` with no default and a foreign key to the catalog using `ON UPDATE CASCADE ON DELETE RESTRICT`, consistent with existing reference keys. Immutability is a product and migration policy: never repurpose a launched code. Add future categories with new migrations, and never seed `uncategorized`. Leave `incomes` untouched.
 3. Do not add a category index in this milestone. Reporting groups rows already returned by the household/date/scope range query in Go, and category filtering is out of scope.
-4. Make PostgreSQL the sole runtime source of truth for codes and labels; do not mirror a second catalog in Go constants. Add `finance.SpendingCategory{Code, Label}` plus pool and `Querier`-based catalog reads. Return categories in the shared display order. Service writes validate codes against this catalog.
-5. Add only `CategoryCode *string` to `finance.Entry`; resolve labels through a catalog map in HTML adapters rather than embedding labels in every entry. Spending get, list, create/update returns, and report-range reads must all retain the code. Keep one safe scanning contract: spending projections select `e.category_code`, while income projections select `NULL::text AS category_code`, so no income query references a nonexistent column.
+4. Make PostgreSQL the sole runtime source of truth for valid codes. Finance reads codes and validates writes against the dictionary. Use a small shared presentation mapper for default English labels in HTML and JSON, including Uncategorized for NULL. Derive the picker and API options from database codes, not the mapper keys. A code not yet known to the mapper is displayed verbatim rather than omitted. Order presentation rows by rendered label, with code as a tie-breaker, then Other, then Uncategorized where applicable.
+5. Add only `CategoryCode *string` to `finance.Entry`; resolve labels in the adapters rather than embedding labels in every entry. Spending get, list, create/update returns, and report-range reads must all retain the code. Keep one safe scanning contract: spending projections select `e.category_code`, while income projections select `NULL::text AS category_code`, so no income query references a nonexistent column.
 6. Represent update intent explicitly in the service. A plain `*string` is insufficient for JSON PATCH: use a small optional-field representation that distinguishes omitted, explicit null/clear, and set. Omission must never clear an existing category. The service rejects any explicit category assignment or clearing operation for income, independently of the adapters.
 
 ## Reporting contract
 
-Extend the existing summary loop rather than running a second aggregation query. Read the catalog through the same transaction so entries, rates, currencies, options, and labels share one snapshot. Create a spending bucket before conversion, count every entry in it, and accumulate the exact same already-converted minor units used for the spending total. Missing-rate entries increment their bucket's missing count even when no entry in that bucket converts. Conversion and bucket-total overflow abort the report as they do for the existing total; do not perform a second rounding step.
+Extend the existing summary loop rather than running a second aggregation query. Use the category codes already present on the entries read in the same snapshot as rates, currencies, and options; the FK guarantees that non-NULL codes exist in the dictionary. Report service rows are code-only and deterministic (code order, NULL last); adapters attach display labels and apply the shared display order. Create a spending bucket before conversion, count every entry in it, and accumulate the exact same already-converted minor units used for the spending total. Missing-rate entries increment their bucket's missing count even when no entry in that bucket converts. Conversion and bucket-total overflow abort the report as they do for the existing total; do not perform a second rounding step.
 
 Add `Summary.SpendingCategories`, emitted as an array with these fields:
 
 | Field | Meaning |
 | --- | --- |
 | `category_code` | Stable code, or JSON `null` only for Uncategorized. |
-| `label` | Catalog label, or `Uncategorized` for the null bucket. |
+| `label` | Default English presentation label, or `Uncategorized` for the null bucket. |
 | `amount_minor`, `amount` | Successfully converted spending in the summary display currency and precision. |
 | `entry_count` | All spending entries in the bucket, including entries missing rates. |
 | `included_entry_count` | Entries converted into `amount_minor`. |
@@ -156,21 +156,17 @@ Codes are exact lowercase identifiers; surrounding whitespace and case variants 
 
 - Add an optional spending-only select with a visible empty-value **Uncategorized** choice and explicit **Other**. New forms select Uncategorized; edit forms select the stored value. Submitting the empty HTML choice on create stores NULL and on update clears the category, unlike an omitted JSON PATCH field.
 - Preserve the submitted category on full-page and HTMX validation errors. Unknown submitted codes return a category field error without discarding other form values. Income forms and their requests remain unchanged.
-- Load labels through the shared catalog and show the category on spending list rows, including explicit Other and Uncategorized states. Long labels must wrap within the compact mobile layout rather than truncating their meaning or overflowing the row.
+- Resolve labels through the shared presentation mapper and show the category on spending list rows, including explicit Other and Uncategorized states. Long labels must wrap within the compact mobile layout rather than truncating their meaning or overflowing the row.
 - Render the labeled breakdown on the existing report below the overall totals. Each incomplete row shows its converted amount and included/total entry count; an all-missing row says that no amount could be converted instead of presenting a bare zero. Retain the existing summary-level missing-rate alert. An empty range shows an empty-breakdown message, not a list of zero-valued categories.
 
 ## Delivery milestones
 
 Deliver these slices in order, with each commit buildable and accompanied by its relevant tests.
 
-1. **Compatible migration.** Implement the schema, seed, nullable FK, and no-index decision above. Using `testdb.NewWithMigrations` and the version-pinned fixture pattern from [migration 0009](./20261126_214417_migration_0009_rollback_fixture.md), start at the preceding schema, insert legacy spending, and apply the new migration. Verify its category is NULL and financial data is unchanged, a new insert omitting the column still works, and an unknown code violates the FK. This is a forward-compatibility test, not a fictitious down-migration test.
-2. **Finance queries and service.** Add catalog reads and the explicit update tri-state, then thread the nullable code through spending create, update, get, list, and report-range projections without changing income SQL or behavior. Integration tests cover round trips, clearing Other, description-only edits preserving a category, invalid codes, member ownership, admin household-wide edits, cross-household denial, and income get/list/create/update regressions.
+1. **Compatible migration.** Implement the codes-only schema, seed, nullable FK, and no-index decision above. Verify the dictionary stores only `code`. Using `testdb.NewWithMigrations` and the version-pinned fixture pattern from [migration 0009](./20261126_214417_migration_0009_rollback_fixture.md), start at the preceding schema, insert legacy spending, and apply the new migration. Verify its category is NULL and financial data is unchanged, a new insert omitting the column still works, and an unknown code violates the FK. This is a forward-compatibility test, not a fictitious down-migration test.
+2. **Finance queries and service.** Add dictionary code reads and the explicit update tri-state, then thread the nullable code through spending create, update, get, list, and report-range projections without changing income SQL or behavior. Integration tests cover round trips, clearing Other, description-only edits preserving a category, invalid codes, member ownership, admin household-wide edits, cross-household denial, and income get/list/create/update regressions.
 3. **Reporting service.** Aggregate buckets in the existing snapshot and conversion loop. Table-driven tests cover Other versus NULL, mixed currencies, rounding reconciliation, all-missing and partially missing buckets, overflow, date boundaries, empty ranges, deterministic order, and income exclusion. Confirm `mine` excludes household-wide spending and admin/all reports neither leak across households nor change existing totals.
-4. **JSON API.** Add the catalog route, additive spending field, tri-state PATCH decoding, and summary rows. Test legacy payloads, every matrix row against an already categorized entry where relevant, income field rejection including null, deterministic empty/nonempty arrays, and the worked example. Update the root API documentation in the same slice.
+4. **JSON API.** Add the shared presentation mapper, catalog route, additive spending field, tri-state PATCH decoding, and summary rows. Test legacy payloads, every matrix row against an already categorized entry where relevant, income field rejection including null, deterministic empty/nonempty arrays, and the worked example. Update the root API documentation in the same slice.
 5. **HTML and smoke check.** Add the picker, list labels, and accessible report breakdown for full-page and HTMX paths. Test default Uncategorized, explicit Other, clearing on edit, validation preservation, long-label mobile-safe markup, amount-only spending, and unchanged income forms. Manually record a coffee purchase, one untouched entry, and one Other entry; verify all three buckets, then reclassify the untouched entry and confirm only the distribution changes. Include an all-missing-rate bucket in the smoke check.
 
-Run the relevant `mise` checks per slice and `mise run check:all` with local PostgreSQL for final validation. Update this plan in place when the catalog is approved, decisions change, or milestones complete.
-
-## Open questions
-
-- Approve the exact code/label table, especially the proposed inclusion of Pets and Childcare & education and the Travel, Housing, and Leisure boundaries. No technical contract is intentionally left for ad hoc implementation decisions.
+Run `mise run test` and the affected PostgreSQL integration package per slice (`store`, `finance`, `reporting`, or `server` as appropriate); check HTML formatting for the HTML slice. Run `mise run check:all` and the browser smoke for final validation. Apply and verify 0011 in the dev database before handing off for retest. Update this plan in place when milestones complete.
