@@ -49,3 +49,4 @@ Rules:
 | 2026-11-24 | [Household currency choices](./20261124_223027_household_currency_choices.md) | Complete |
 | 2026-11-26 | [Migration 0009 rollback fixture](./20261126_214417_migration_0009_rollback_fixture.md) | Complete |
 | 2026-11-27 | [Fast staged pre-commit checks](./20261127_085811_pre_commit_checks.md) | Complete |
+| 2026-11-28 | [Browser end-to-end tests](./20261128_004951_browser_tests.md) | Proposed |
