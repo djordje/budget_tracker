@@ -43,7 +43,9 @@ When asked to write or substantially revise an implementation plan, follow `.age
 
 ## Commit and delivery discipline
 
-Every commit must leave the application in a working, buildable, and testable state. Keep commits small and coherent so history is easy to review; do not build an entire feature or milestone in one commit.
+A request to implement a plan authorizes and requires the local commits needed to deliver it, unless the user says otherwise. Inspect the working tree and index first. For each planned slice, implement it, run its relevant checks against that slice, stage and review only its changes, and create the commit before starting the next slice. Do not wait for separate commit approval, include unrelated changes, or push. If a required check or commit is blocked, stop and report the blocker. In the handoff, identify the commits created and the checks actually run.
+
+Every commit must leave the application in a working, buildable, and testable state. Keep commits small and coherent; do not combine independently deliverable slices into one commit.
 
 Order commits so each change depends only on behavior already present in its parent:
 
@@ -64,7 +66,7 @@ Additional requirements:
 - Run the available formatting, linting, unit, integration, and smoke checks relevant to the change. Never claim checks passed if they were not run.
 - For documentation-only commits, review the document and links; application tests are not required.
 
-When asked to prepare or create a commit, follow `.agents/skills/commit-message/SKILL.md`.
+Use `.agents/skills/commit-message/SKILL.md` to compose a commit message from the staged diff. For a message-only request, return the message without committing. In an authorized implementation workflow, use the message to create the commit and verify its contents.
 
 ## Documentation and testing
 

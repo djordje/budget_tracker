@@ -11,7 +11,7 @@ Write a plan a future session can implement without chat history. Two implemente
 
 Read `AGENTS.md`, `docs/plans/README.md`, related plans, and supplied reviews. Follow the plans README for naming, status, and index updates. Revise living plans in place. A follow-up links back to the completed plan without changing it; supersession is for explicit replacements.
 
-Inspect the relevant implementation and tests. Reconcile review findings against the repository rather than copying them into the plan. Distinguish observed behavior, confirmed decisions, proposals, and open questions. When a product choice is unresolved, recommend an option, explain why, and identify what needs approval.
+Inspect the relevant implementation and tests. Reconcile review findings against the repository rather than copying them into the plan. Distinguish observed behavior, confirmed decisions, proposals, and open questions. When a product choice is unresolved, recommend an option, explain why, and identify what needs approval. State whether a request to implement the plan accepts the recommendation or whether separate confirmation is required before a named slice.
 
 ## 2. Define the change
 
@@ -25,7 +25,7 @@ Start with the problem, the smallest useful outcome, and explicit non-goals. Des
 
 ## 3. Slice delivery
 
-Order commits by dependency: for a full-stack change, compatible migration → queries → service → API and contract docs → UI. Skip unaffected layers. For each slice, state what it delivers, why the application still works, and which tests and documentation land **with that behavior**.
+Order commits by dependency: for a full-stack change, compatible migration → queries → service → API and contract docs → UI. Skip unaffected layers. For each slice, state what it delivers, why the application still works, and which tests and documentation land **with that behavior**. Give the command or observable check that verifies each commit slice before the next begins. List final-only checks separately.
 
 Choose tests for the risk: real PostgreSQL for migrations and transactions where practical, table-driven cases for arithmetic and boundaries, ownership and cross-household cases for access, and HTML (full-page and HTMX) and JSON against the same service. A final smoke check complements those tests; it does not replace them.
 

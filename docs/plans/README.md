@@ -29,6 +29,7 @@ Keep plans self-contained so a future session can resume work without relying on
 Rules:
 
 - Amend `Proposed` and `In progress` plans in place; they are living documents.
+- When implementation starts, mark the plan and its index row `In progress`. Keep them there until the required implementation commits exist, each slice has passed its checks, and final validation (including any required smoke check) has passed on the delivered code. A passing combined working tree does not verify the intermediate commits. Then record the outcome and mark both `Complete`; this can be a documentation-only commit.
 - Treat `Complete` and `Superseded` plans as read-only history. Do not rewrite their milestone tables, acceptance criteria, confirmed decisions, or recorded validation results — including marking a delivered milestone incomplete because a later review found a gap.
 - Record new findings, regressions, and unmet acceptance in the active plan, or in a new plan that links to the completed one. The completed plan stays unchanged and keeps its `Complete` index status; the follow-up plan owns the work.
 - Correcting a broken link, typo, or factual error in the record is acceptable. Changing what was delivered or how it was validated is not.
