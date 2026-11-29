@@ -51,3 +51,4 @@ Rules:
 | 2026-11-26 | [Migration 0009 rollback fixture](./20261126_214417_migration_0009_rollback_fixture.md) | Complete |
 | 2026-11-27 | [Fast staged pre-commit checks](./20261127_085811_pre_commit_checks.md) | Complete |
 | 2026-11-28 | [Spending categories MVP](./20261128_002735_spending_categories.md) | Complete |
+| 2026-11-29 | [LLM-assisted spending categorization](./20261129_002239_llm_categorization.md) | Proposed |
