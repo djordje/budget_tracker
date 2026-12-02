@@ -51,3 +51,4 @@ Rules:
 | 2026-11-26 | [Migration 0009 rollback fixture](./20261126_214417_migration_0009_rollback_fixture.md) | Complete |
 | 2026-11-27 | [Fast staged pre-commit checks](./20261127_085811_pre_commit_checks.md) | Complete |
 | 2026-11-28 | [Spending categories MVP](./20261128_002735_spending_categories.md) | Complete |
+| 2026-12-01 | [Explicit household URLs for the finance API](./20261201_235709_explicit_household_api_routes.md) | Proposed |
