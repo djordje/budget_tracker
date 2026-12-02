@@ -1,4 +1,4 @@
-Status: In progress
+Status: Complete
 
 # Explicit household URLs for the finance API
 
@@ -40,3 +40,44 @@ Each numbered slice is a buildable commit with its README updates and relevant u
 **Final acceptance:** run `mise run check:all` with PostgreSQL. With `mise run dev` and disposable households, authenticate, discover A/B, create a monthly rate and spending in A without visiting a household page, follow the spending's flat `Location`, and confirm B's lists/report do not change. Visit B and submit an A form: verify its plain/HTMX error and success destinations stay in A. Keep the existing two-tab, mismatched item, fallback and onboarding tests passing. Record actual results before marking complete.
 
 A request to implement accepts the collection/report cutover described above. No token, session endpoint or item-route redesign is part of that approval.
+
+## Delivery record
+
+Delivered on `avoid-infering-household` after a prerequisite fix:
+
+- `cccb5f9` makes path UUIDs canonical in both adapters, so a wrapped or braced
+  value is a missing resource instead of the real one. It predates this plan, so
+  the slices below were written against strict parsing.
+- `0a7e29d` entry collections, `0ba4353` exchange-rate collection, `1f79653` report
+  XX
+  the remaining families on their previous behavior.
+- The first slice also parses the query once per nested request and returns the
+  filters it validated, so a handler reads exactly what that guard checked
+  instead of calling `url.Query()` again and silently dropping decode errors.
+  That is why the malformed-query rejection belongs there.
+- No migration, model, query or UI change was needed.
+
+Every step was revalidated on the re-cut history. For each slice
+`mise run format:check`, `mise run format:html:check`, `mise run lint`,
+`mise run test` and `mise run test:integration` passed against that slice's
+tree, the tracked pre-commit hook re-ran formatting, lint and unit tests on
+each staged tree, and each commit builds and vets on its own. `mise run
+check:all` passed on the final tree.
+
+Final smoke on a disposable PostgreSQL database with the built server:
+
+- Registered, listed households with none selected, then created A and B
+  through `/api/v1/households`; the session preference ended on B.
+- Without opening any household page, created a monthly EUR/RSD rate and an RSD
+  spending in A. The spending returned `Location: /api/v1/spendings/1` and that
+  flat read-back returned the entry.
+- A's spendings list held the entry and B's stayed empty. A's summary reported
+  spending 1234 and one complete entry; B's reported zero entries.
+- `/app` still redirected to B after the JSON writes and after plain and HTMX
+  A-form submissions. A-form validation failure and success stayed in A (422,
+  then 303 and 204 redirects to A).
+- Rejections: retired `/api/v1/spendings` and `/api/v1/reports/summary` 404, a
+  redundant `household_id` 400, a malformed query string 400 (previously
+  dropped silently), and `not-a-uuid`, `x<uuid>x`, `{<uuid>}`, a wrapped
+  invitation ID or a wrapped HTML page 404. Canonical IDs and paginated list
+  filters behave as before.
