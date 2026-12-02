@@ -36,14 +36,17 @@ func NewExchangeRateHandler(rates ExchangeRateService, logger *slog.Logger) *Exc
 	return &ExchangeRateHandler{rates: rates, logger: logger}
 }
 
-// List returns rates for the active household.
+// List returns rates for the household in the URL.
 func (h *ExchangeRateHandler) List(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.FromContext(r.Context())
 	if !ok {
 		WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to access this resource.")
 		return
 	}
-	householdID, ok := activeHouseholdID(w, session)
+	if _, ok := parseHouseholdQuery(w, r); !ok {
+		return
+	}
+	householdID, ok := householdIDFromPath(w, r)
 	if !ok {
 		return
 	}
@@ -59,14 +62,17 @@ func (h *ExchangeRateHandler) List(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, exchangeRatesResponse{Rates: items})
 }
 
-// Create adds a rate to the active household.
+// Create adds a rate to the household in the URL.
 func (h *ExchangeRateHandler) Create(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.FromContext(r.Context())
 	if !ok {
 		WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to access this resource.")
 		return
 	}
-	householdID, ok := activeHouseholdID(w, session)
+	if _, ok := parseHouseholdQuery(w, r); !ok {
+		return
+	}
+	householdID, ok := householdIDFromPath(w, r)
 	if !ok {
 		return
 	}

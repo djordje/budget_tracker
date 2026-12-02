@@ -107,7 +107,7 @@ func TestReportsHTMLFlow(t *testing.T) {
 	adminCSRF := admin.registerHTML(t, "admin@example.com")
 	homeID := createAPIHousehold(t, admin, adminCSRF, "Home")
 	base := "/app/" + homeID.String()
-	createRateAPI(t, admin, adminCSRF, map[string]any{
+	createRateAPI(t, admin, adminCSRF, homeID, map[string]any{
 		"from_currency_code": "EUR", "to_currency_code": "RSD",
 		"rate": "117.5", "rate_date": "2026-10-15",
 	})

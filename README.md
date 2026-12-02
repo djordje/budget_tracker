@@ -182,8 +182,8 @@ which household to read or write. The picker links directly to another
 household, so forms open in other tabs keep their original household. `/app`
 starts with the session's last-used accessible household (or the oldest
 accessible household if none is remembered); users without memberships go to
-onboarding. Income and spending JSON collections take the household from the
-URL path, not from the session preference.
+onboarding. Income, spending, and exchange-rate JSON collections take the
+household from the URL path, not from the session preference.
 Creating a household inserts the household, its admin membership, currency
 defaults, and the session preference in one transaction. The creating admin
 chooses the currency that seeds the income, spending, and display defaults;
@@ -238,8 +238,8 @@ POST /api/v1/households/{id}/spendings
 GET  /api/v1/spendings/{id}
 PATCH /api/v1/spendings/{id}
 DELETE /api/v1/spendings/{id}
-GET  /api/v1/exchange-rates
-POST /api/v1/exchange-rates
+GET  /api/v1/households/{id}/exchange-rates
+POST /api/v1/households/{id}/exchange-rates
 PATCH /api/v1/exchange-rates/{id}
 DELETE /api/v1/exchange-rates/{id}
 GET  /api/v1/reports/summary?from=&to=&currency=&scope=&household_id=
@@ -249,10 +249,10 @@ Entry lists accept `scope=mine|all`, `from`, `to`, `page`, and `page_size`.
 Members can only use `mine`; admins can view the whole household with `all`.
 Household-wide entries are admin-only to create, view, edit, and delete.
 
-Income and spending collections are nested under the household they read or
-write, so a client never depends on a session preference to select one. Item
-routes stay flat: an entry ID already identifies its household, and access is
-authorized against the stored household. A successful nested `POST` returns
+Income, spending, and exchange-rate collections are nested under the household
+they read or write, so a client never depends on a session preference to select
+one. Item routes stay flat: an ID already identifies its household, and access
+is authorized against the stored household. A successful nested `POST` returns
 `201` with the flat item `Location`, for example `/api/v1/spendings/42`.
 Nested routes reject a `household_id` or `householdId` query parameter, even
 empty or matching, with `400 invalid_request`; neither is a request body field.
@@ -321,8 +321,9 @@ Households maintain exact-date and monthly exchange rates. Exact-date rates
 apply only on their date; monthly rates apply across their calendar month.
 Direct rates take precedence over inferred inverses, and conversion never
 chains currencies. All members can manage rates, and the new-rate form starts
-with both currencies unselected. Exchange-rate IDs use the same positive
-integer route and decimal-string JSON representation as entries.
+with both currencies unselected. Rate collections are nested under the
+household; update and delete use the flat rate ID. Exchange-rate IDs use the
+same positive integer route and decimal-string JSON representation as entries.
 
 The report page and `GET /api/v1/reports/summary` convert entries into a chosen
 display currency. Each summary is one database snapshot: display options,

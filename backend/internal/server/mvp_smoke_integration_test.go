@@ -40,7 +40,7 @@ func TestMVPWorkflowSmoke(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode, "accept invitation; body:\n%s", body)
 	assert.Contains(t, body, "You joined the household.")
 
-	createRateAPI(t, admin, adminCSRF, map[string]any{
+	createRateAPI(t, admin, adminCSRF, homeID, map[string]any{
 		"from_currency_code": "EUR", "to_currency_code": "RSD",
 		"rate": "117.5", "rate_date": "2026-11-08",
 	})

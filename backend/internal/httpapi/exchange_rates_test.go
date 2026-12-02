@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"budgettracker/internal/auth"
 	"budgettracker/internal/finance"
 )
 
@@ -40,6 +42,14 @@ func (s stubRateService) DeleteExchangeRate(ctx context.Context, actorID uuid.UU
 	return s.delete(ctx, actorID, rateID)
 }
 
+// nestedRateRequest builds a request for the nested rate collection with the
+// path value the router would have set.
+func nestedRateRequest(method string, householdID uuid.UUID, query string, body io.Reader) *http.Request {
+	request := httptest.NewRequest(method, "/api/v1/households/"+householdID.String()+"/exchange-rates"+query, body)
+	request.SetPathValue("householdID", householdID.String())
+	return request
+}
+
 func TestExchangeRateHandlerRejectsInvalidPathIDs(t *testing.T) {
 	for _, raw := range []string{"abc", "0", "-1", "9223372036854775808"} {
 		t.Run(raw, func(t *testing.T) {
@@ -61,6 +71,100 @@ func TestExchangeRateHandlerRejectsInvalidPathIDs(t *testing.T) {
 	}
 }
 
+func TestExchangeRateHandlerUsesPathHousehold(t *testing.T) {
+	userID := uuid.New()
+	householdID := uuid.New()
+	session := auth.Session{UserID: userID, User: auth.User{ID: userID}}
+
+	var listActor, listHousehold uuid.UUID
+	var created finance.CreateExchangeRateParams
+	handler := NewExchangeRateHandler(stubRateService{
+		list: func(_ context.Context, actorID, household uuid.UUID) ([]finance.ExchangeRate, error) {
+			listActor, listHousehold = actorID, household
+			return nil, nil
+		},
+		create: func(_ context.Context, params finance.CreateExchangeRateParams) (finance.ExchangeRate, error) {
+			created = params
+			return finance.ExchangeRate{ID: 5, HouseholdID: params.HouseholdID}, nil
+		},
+	}, discardLogger())
+
+	recorder := serveEntryRequest(t, session, handler.List, nestedRateRequest(http.MethodGet, householdID, "", nil))
+	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
+	assert.Equal(t, userID, listActor, "list actor")
+	assert.Equal(t, householdID, listHousehold, "list household")
+
+	recorder = serveEntryRequest(t, session, handler.Create, nestedRateRequest(http.MethodPost, householdID, "",
+		strings.NewReader(`{"from_currency_code":"EUR","to_currency_code":"RSD","rate":"117.5","rate_date":"2026-10-01"}`)))
+	require.Equal(t, http.StatusCreated, recorder.Code, "body = %s", recorder.Body.String())
+	assert.Equal(t, householdID, created.HouseholdID, "params = %+v", created)
+	assert.Equal(t, userID, created.ActorID, "params = %+v", created)
+	assert.Equal(t, "/api/v1/exchange-rates/5", recorder.Header().Get("Location"), "Location")
+}
+
+func TestExchangeRateHandlerRejectsInvalidHouseholdPath(t *testing.T) {
+	for _, raw := range []string{"", "abc", "0"} {
+		t.Run(raw, func(t *testing.T) {
+			handler := NewExchangeRateHandler(stubRateService{
+				list: func(context.Context, uuid.UUID, uuid.UUID) ([]finance.ExchangeRate, error) {
+					assert.Fail(t, "service was called for an invalid household path")
+					return nil, nil
+				},
+				create: func(context.Context, finance.CreateExchangeRateParams) (finance.ExchangeRate, error) {
+					assert.Fail(t, "service was called for an invalid household path")
+					return finance.ExchangeRate{}, nil
+				},
+			}, discardLogger())
+
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/households/"+raw+"/exchange-rates", nil)
+			request.SetPathValue("householdID", raw)
+			recorder := serveEntryRequest(t, activeEntrySession(), handler.List, request)
+
+			require.Equal(t, http.StatusNotFound, recorder.Code, "body = %s", recorder.Body.String())
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+			assert.Equal(t, "not_found", body.Error.Code, "error code")
+		})
+	}
+}
+
+func TestExchangeRateHandlerRejectsHouseholdSelectors(t *testing.T) {
+	householdID := uuid.New()
+	handler := NewExchangeRateHandler(stubRateService{
+		list: func(context.Context, uuid.UUID, uuid.UUID) ([]finance.ExchangeRate, error) {
+			assert.Fail(t, "service was called with a household selector")
+			return nil, nil
+		},
+		create: func(context.Context, finance.CreateExchangeRateParams) (finance.ExchangeRate, error) {
+			assert.Fail(t, "service was called with a household selector")
+			return finance.ExchangeRate{}, nil
+		},
+	}, discardLogger())
+
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		method  string
+		query   string
+		body    io.Reader
+	}{
+		{name: "list snake case", handler: handler.List, method: http.MethodGet, query: "?household_id=" + householdID.String()},
+		{name: "list camel case", handler: handler.List, method: http.MethodGet, query: "?householdId="},
+		{name: "create query", handler: handler.Create, method: http.MethodPost, query: "?household_id=", body: strings.NewReader(`{"rate":"1"}`)},
+		{name: "list malformed", handler: handler.List, method: http.MethodGet, query: "?rate=%ZZ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := serveEntryRequest(t, activeEntrySession(), tc.handler,
+				nestedRateRequest(tc.method, householdID, tc.query, tc.body))
+
+			require.Equal(t, http.StatusBadRequest, recorder.Code, "body = %s", recorder.Body.String())
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+			assert.Equal(t, "invalid_request", body.Error.Code, "error code")
+		})
+	}
+}
+
 func TestExchangeRateHandlerCreateResponse(t *testing.T) {
 	session := activeEntrySession()
 	rate := finance.ExchangeRate{
@@ -77,7 +181,8 @@ func TestExchangeRateHandlerCreateResponse(t *testing.T) {
 	}, discardLogger())
 
 	recorder := serveEntryRequest(t, session, handler.Create,
-		httptest.NewRequest(http.MethodPost, "/api/v1/exchange-rates", strings.NewReader(`{"from_currency_code":"EUR","to_currency_code":"RSD","rate":"117.5","rate_date":"2026-10-01"}`)))
+		nestedRateRequest(http.MethodPost, *session.ActiveHouseholdID, "",
+			strings.NewReader(`{"from_currency_code":"EUR","to_currency_code":"RSD","rate":"117.5","rate_date":"2026-10-01"}`)))
 
 	require.Equal(t, http.StatusCreated, recorder.Code, "body = %s", recorder.Body.String())
 	assert.Equal(t, "/api/v1/exchange-rates/5", recorder.Header().Get("Location"), "Location")
@@ -97,8 +202,9 @@ func TestExchangeRateHandlerPreservesValidationCopy(t *testing.T) {
 		},
 	}, discardLogger())
 
-	recorder := serveEntryRequest(t, activeEntrySession(), handler.Create,
-		httptest.NewRequest(http.MethodPost, "/api/v1/exchange-rates",
+	session := activeEntrySession()
+	recorder := serveEntryRequest(t, session, handler.Create,
+		nestedRateRequest(http.MethodPost, *session.ActiveHouseholdID, "",
 			strings.NewReader(`{"from_currency_code":"EUR","to_currency_code":"RSD","rate":"1000000000000","rate_date":"2026-10-01"}`)))
 
 	require.Equal(t, http.StatusUnprocessableEntity, recorder.Code, "body = %s", recorder.Body.String())
@@ -130,8 +236,9 @@ func TestExchangeRateHandlerMapsServiceErrors(t *testing.T) {
 					return nil, tt.err
 				},
 			}, discardLogger())
-			recorder := serveEntryRequest(t, activeEntrySession(), handler.List,
-				httptest.NewRequest(http.MethodGet, "/api/v1/exchange-rates", nil))
+			session := activeEntrySession()
+			recorder := serveEntryRequest(t, session, handler.List,
+				nestedRateRequest(http.MethodGet, *session.ActiveHouseholdID, "", nil))
 
 			require.Equal(t, tt.wantStatus, recorder.Code, "body = %s", recorder.Body.String())
 
