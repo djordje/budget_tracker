@@ -7,19 +7,7 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
-
-	"budgettracker/internal/auth"
 )
-
-func activeHouseholdID(w http.ResponseWriter, session auth.Session) (uuid.UUID, bool) {
-	if session.ActiveHouseholdID == nil {
-		WriteValidationError(w, map[string]string{
-			"household_id": "Select a household before managing entries.",
-		})
-		return uuid.Nil, false
-	}
-	return *session.ActiveHouseholdID, true
-}
 
 // errInvalidPathID reports a route segment that is not a canonical UUID.
 var errInvalidPathID = errors.New("invalid path UUID")

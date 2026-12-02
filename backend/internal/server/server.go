@@ -120,7 +120,7 @@ func New(deps Deps) (http.Handler, error) {
 	protected.Handle("POST /api/v1/households/{householdID}/exchange-rates", httpapi.RequireAuthAPI(rateAPI.Create))
 	protected.Handle("PATCH /api/v1/exchange-rates/{rateID}", httpapi.RequireAuthAPI(rateAPI.Update))
 	protected.Handle("DELETE /api/v1/exchange-rates/{rateID}", httpapi.RequireAuthAPI(rateAPI.Delete))
-	protected.Handle("GET /api/v1/reports/summary", httpapi.RequireAuthAPI(reportAPI.Summary))
+	protected.Handle("GET /api/v1/households/{householdID}/reports/summary", httpapi.RequireAuthAPI(reportAPI.Summary))
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", webHandler.Static()))

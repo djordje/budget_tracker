@@ -138,7 +138,7 @@ func TestCategoryReportAPIWorkedExample(t *testing.T) {
 		body["entry_date"] = "2026-10-01"
 		createEntryAPI(t, client, csrf, homeID, "spendings", body)
 	}
-	const reportURL = "/api/v1/reports/summary?currency=RSD&from=2026-10-01&to="
+	reportURL := reportPath(homeID) + "?currency=RSD&from=2026-10-01&to="
 	response := client.apiRequest(t, http.MethodGet, reportURL+"2026-10-01", nil, "")
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	var body struct {
@@ -154,7 +154,7 @@ func TestCategoryReportAPIWorkedExample(t *testing.T) {
 		{"category_code":null,"label":"Uncategorized","amount_minor":0,"amount":"0.00","entry_count":1,"included_entry_count":0,"missing_entry_count":1,"complete":false}
 	]`, string(body.Summary["spending_categories"]))
 
-	response = client.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?from=2026-10-02&to=2026-10-02", nil, "")
+	response = client.apiRequest(t, http.MethodGet, reportPath(homeID)+"?from=2026-10-02&to=2026-10-02", nil, "")
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	decodeBody(t, response, &body)
 	assert.Equal(t, `[]`, string(body.Summary["spending_categories"]))

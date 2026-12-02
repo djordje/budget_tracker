@@ -5,10 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
-
-	"github.com/google/uuid"
 
 	"budgettracker/internal/auth"
 	"budgettracker/internal/categoryview"
@@ -35,19 +32,22 @@ func NewReportHandler(reports SummaryService, logger *slog.Logger) *ReportHandle
 	return &ReportHandler{reports: reports, logger: logger}
 }
 
-// Summary returns converted totals and missing-rate details.
+// Summary returns converted totals for the household in the URL.
 func (h *ReportHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	session, ok := auth.FromContext(r.Context())
 	if !ok {
 		WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to access this resource.")
 		return
 	}
-	query := r.URL.Query()
-
-	householdID, ok := reportHouseholdID(w, r, session)
+	query, ok := parseHouseholdQuery(w, r)
 	if !ok {
 		return
 	}
+	householdID, ok := householdIDFromPath(w, r)
+	if !ok {
+		return
+	}
+
 	from, ok := requiredReportDate(w, query.Get("from"), "from")
 	if !ok {
 		return
@@ -90,19 +90,6 @@ func (h *ReportHandler) handleError(w http.ResponseWriter, r *http.Request, err 
 		h.logger.Error("report request failed", "path", r.URL.Path, "error", err)
 		WriteError(w, http.StatusInternalServerError, "internal_error", "The request could not be processed.")
 	}
-}
-
-func reportHouseholdID(w http.ResponseWriter, r *http.Request, session auth.Session) (uuid.UUID, bool) {
-	raw := strings.TrimSpace(r.URL.Query().Get("household_id"))
-	if raw == "" {
-		return activeHouseholdID(w, session)
-	}
-	householdID, err := uuid.Parse(raw)
-	if err != nil {
-		WriteError(w, http.StatusNotFound, "not_found", "Household not found.")
-		return uuid.Nil, false
-	}
-	return householdID, true
 }
 
 func requiredReportDate(w http.ResponseWriter, raw, field string) (time.Time, bool) {

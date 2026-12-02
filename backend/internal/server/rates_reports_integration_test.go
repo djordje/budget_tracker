@@ -252,12 +252,19 @@ func TestExchangeRateAPI(t *testing.T) {
 	assert.Equal(t, before, after, "retired collection wrote a rate")
 }
 
+// reportPath builds the nested summary path for one household.
+func reportPath(householdID uuid.UUID) string {
+	return "/api/v1/households/" + householdID.String() + "/reports/summary"
+}
+
 func TestSummaryAPI(t *testing.T) {
 	pool := testdb.New(t)
 	admin := newTestClientWithPool(t, pool)
 	member := newTestClientWithPool(t, pool)
+	outsider := newTestClientWithPool(t, pool)
 	adminCSRF := admin.registerHTML(t, "admin@example.com")
 	memberCSRF := member.registerHTML(t, "member@example.com")
+	outsider.registerHTML(t, "outsider@example.com")
 	homeID := createAPIHousehold(t, admin, adminCSRF, "Home")
 
 	memberID := userIDByEmail(t, pool, "member@example.com")
@@ -288,34 +295,38 @@ func TestSummaryAPI(t *testing.T) {
 		"amount": "20", "currency_code": "USD", "entry_date": "2026-10-15",
 	})
 
-	response := admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
+	summary := reportPath(homeID) + "?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD"
+	response := admin.apiRequest(t, http.MethodGet, summary, nil, "")
 	if !assert.Equal(t, http.StatusOK, response.StatusCode, "summary") {
 		t.Fatalf("body:\n%s", readBody(t, response))
 	}
-	var summary summaryEnvelope
-	decodeBody(t, response, &summary)
-	assert.Equal(t, int64(210000), summary.Summary.IncomeMinor, "summary = %+v", summary.Summary)
-	assert.Equal(t, int64(117500), summary.Summary.SpendingMinor, "summary = %+v", summary.Summary)
-	assert.Equal(t, int64(92500), summary.Summary.NetMinor, "summary = %+v", summary.Summary)
-	assert.True(t, summary.Summary.Complete, "summary = %+v", summary.Summary)
-	assert.Equal(t, 3, summary.Summary.EntryCount, "summary = %+v", summary.Summary)
-	assert.Equal(t, "2100.00", summary.Summary.Income, "summary = %+v", summary.Summary)
-	assert.Equal(t, "925.00", summary.Summary.Net, "summary = %+v", summary.Summary)
+	var all summaryEnvelope
+	decodeBody(t, response, &all)
+	assert.Equal(t, int64(210000), all.Summary.IncomeMinor, "summary = %+v", all.Summary)
+	assert.Equal(t, int64(117500), all.Summary.SpendingMinor, "summary = %+v", all.Summary)
+	assert.Equal(t, int64(92500), all.Summary.NetMinor, "summary = %+v", all.Summary)
+	assert.True(t, all.Summary.Complete, "summary = %+v", all.Summary)
+	assert.Equal(t, 3, all.Summary.EntryCount, "summary = %+v", all.Summary)
+	assert.Equal(t, "2100.00", all.Summary.Income, "summary = %+v", all.Summary)
+	assert.Equal(t, "925.00", all.Summary.Net, "summary = %+v", all.Summary)
 
-	response = admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=mine&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
+	response = admin.apiRequest(t, http.MethodGet,
+		reportPath(homeID)+"?scope=mine&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
 	var mine summaryEnvelope
 	decodeBody(t, response, &mine)
 	assert.Equal(t, int64(10000), mine.Summary.IncomeMinor, "admin mine = %+v", mine.Summary)
 	assert.Equal(t, int64(117500), mine.Summary.SpendingMinor, "admin mine = %+v", mine.Summary)
 
-	response = member.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=all&from=2026-10-01&to=2026-10-31", nil, "")
+	response = member.apiRequest(t, http.MethodGet,
+		reportPath(homeID)+"?scope=all&from=2026-10-01&to=2026-10-31", nil, "")
 	assert.Equal(t, http.StatusForbidden, response.StatusCode, "member all summary")
 	assert.NoError(t, response.Body.Close(), "close response body")
 
 	createEntryAPI(t, admin, adminCSRF, homeID, "spendings", map[string]any{
 		"amount": "5", "currency_code": "GBP", "entry_date": "2026-10-15",
 	})
-	response = admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
+	response = admin.apiRequest(t, http.MethodGet,
+		reportPath(homeID)+"?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
 	var incomplete summaryEnvelope
 	decodeBody(t, response, &incomplete)
 	assert.False(t, incomplete.Summary.Complete, "incomplete summary = %+v", incomplete.Summary)
@@ -324,21 +335,72 @@ func TestSummaryAPI(t *testing.T) {
 	assert.Equal(t, "GBP", incomplete.Summary.MissingRates[0].FromCurrencyCode, "missing rate")
 	assert.Equal(t, "2026-10-15", incomplete.Summary.MissingRates[0].EntryDate, "missing rate")
 
-	response = admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?household_id="+homeID.String()+"&scope=all&from=2026-10-01&to=2026-10-31", nil, "")
-	assert.Equal(t, http.StatusOK, response.StatusCode, "explicit household summary")
+	// Two more households prove the path selects the aggregate: distinct data,
+	// then no data at all. Creating them last also moves the session preference.
+	otherHomeID := createAPIHousehold(t, admin, adminCSRF, "Other home")
+	createEntryAPI(t, admin, adminCSRF, otherHomeID, "incomes", map[string]any{
+		"amount": "50", "entry_date": "2026-10-15",
+	})
+	response = admin.apiRequest(t, http.MethodGet,
+		reportPath(otherHomeID)+"?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
+	require.Equal(t, http.StatusOK, response.StatusCode, "other summary")
+	var other summaryEnvelope
+	decodeBody(t, response, &other)
+	assert.Equal(t, int64(5000), other.Summary.IncomeMinor, "other summary = %+v", other.Summary)
+	assert.Zero(t, other.Summary.SpendingMinor, "other summary = %+v", other.Summary)
+	assert.Equal(t, 1, other.Summary.EntryCount, "other summary = %+v", other.Summary)
+
+	emptyHomeID := createAPIHousehold(t, admin, adminCSRF, "Empty home")
+	response = admin.apiRequest(t, http.MethodGet,
+		reportPath(emptyHomeID)+"?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")
+	require.Equal(t, http.StatusOK, response.StatusCode, "empty summary")
+	var empty summaryEnvelope
+	decodeBody(t, response, &empty)
+	assert.Zero(t, empty.Summary.EntryCount, "empty summary = %+v", empty.Summary)
+	assert.True(t, empty.Summary.Complete, "empty summary = %+v", empty.Summary)
+
+	response = outsider.apiRequest(t, http.MethodGet, summary, nil, "")
+	assert.Equal(t, http.StatusNotFound, response.StatusCode, "nonmember summary")
 	assert.NoError(t, response.Body.Close(), "close response body")
 
-	response = admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=all", nil, "")
+	// The retired flat report fails with and without its former selector.
+	for _, retired := range []string{
+		"/api/v1/reports/summary?scope=all&from=2026-10-01&to=2026-10-31",
+		"/api/v1/reports/summary?household_id=" + homeID.String() + "&scope=all&from=2026-10-01&to=2026-10-31",
+	} {
+		response := admin.apiRequest(t, http.MethodGet, retired, nil, "")
+		assert.Equal(t, http.StatusNotFound, response.StatusCode, "retired report")
+		assert.Empty(t, response.Header.Get("Location"), "retired report Location")
+		assert.NoError(t, response.Body.Close(), "close response body")
+	}
+
+	// Conflicting selectors on the nested route are rejected.
+	for _, selector := range []string{"&household_id=" + homeID.String(), "&householdId="} {
+		response := admin.apiRequest(t, http.MethodGet,
+			reportPath(homeID)+"?from=2026-10-01&to=2026-10-31"+selector, nil, "")
+		assert.Equal(t, http.StatusBadRequest, response.StatusCode, "summary selector")
+		assert.NoError(t, response.Body.Close(), "close response body")
+	}
+
+	response = admin.apiRequest(t, http.MethodGet, reportPath(homeID)+"?scope=all", nil, "")
 	assert.Equal(t, http.StatusUnprocessableEntity, response.StatusCode, "missing summary dates")
 	assert.NoError(t, response.Body.Close(), "close response body")
 
-	response = admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=team&from=2026-10-01&to=2026-10-31", nil, "")
+	response = admin.apiRequest(t, http.MethodGet, reportPath(homeID)+"?scope=team&from=2026-10-01&to=2026-10-31", nil, "")
 	assert.Equal(t, http.StatusBadRequest, response.StatusCode, "invalid summary scope")
 	assert.NoError(t, response.Body.Close(), "close response body")
 
+	// Discovery and the global catalogs need no selected household.
 	noHousehold := newTestClientWithPool(t, pool)
 	noHousehold.registerHTML(t, "no-household@example.com")
-	response = noHousehold.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?from=2026-10-01&to=2026-10-31", nil, "")
-	assert.Equal(t, http.StatusUnprocessableEntity, response.StatusCode, "summary without household")
+	response = noHousehold.apiRequest(t, http.MethodGet, "/api/v1/households", nil, "")
+	assert.Equal(t, http.StatusOK, response.StatusCode, "household discovery")
+	assert.NoError(t, response.Body.Close(), "close response body")
+	response = noHousehold.apiRequest(t, http.MethodGet, "/api/v1/currencies", nil, "")
+	assert.Equal(t, http.StatusOK, response.StatusCode, "currency catalog")
+	assert.NoError(t, response.Body.Close(), "close response body")
+	response = noHousehold.apiRequest(t, http.MethodGet,
+		reportPath(homeID)+"?from=2026-10-01&to=2026-10-31", nil, "")
+	assert.Equal(t, http.StatusNotFound, response.StatusCode, "summary without membership")
 	assert.NoError(t, response.Body.Close(), "close response body")
 }

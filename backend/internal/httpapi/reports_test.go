@@ -11,6 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/google/uuid"
+
+	"budgettracker/internal/auth"
 	"budgettracker/internal/finance"
 	"budgettracker/internal/reporting"
 )
@@ -21,6 +24,82 @@ type stubReportService struct {
 
 func (s stubReportService) Summary(ctx context.Context, params reporting.SummaryParams) (reporting.Summary, error) {
 	return s.summary(ctx, params)
+}
+
+// nestedSummaryRequest builds a request for the nested report with the path
+// value the router would have set.
+func nestedSummaryRequest(householdID uuid.UUID, query string) *http.Request {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/households/"+householdID.String()+"/reports/summary"+query, nil)
+	request.SetPathValue("householdID", householdID.String())
+	return request
+}
+
+func TestReportHandlerUsesPathHousehold(t *testing.T) {
+	userID := uuid.New()
+	householdID := uuid.New()
+	session := auth.Session{UserID: userID, User: auth.User{ID: userID}}
+
+	var got reporting.SummaryParams
+	handler := NewReportHandler(stubReportService{
+		summary: func(_ context.Context, params reporting.SummaryParams) (reporting.Summary, error) {
+			got = params
+			return reporting.Summary{Scope: params.Scope}, nil
+		},
+	}, discardLogger())
+
+	recorder := serveEntryRequest(t, session, handler.Summary,
+		nestedSummaryRequest(householdID, "?from=2026-10-01&to=2026-10-31"))
+
+	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
+	assert.Equal(t, householdID, got.HouseholdID, "params = %+v", got)
+	assert.Equal(t, userID, got.ActorID, "params = %+v", got)
+}
+
+func TestReportHandlerRejectsInvalidHouseholdPath(t *testing.T) {
+	for _, raw := range []string{"", "abc", "0"} {
+		t.Run(raw, func(t *testing.T) {
+			handler := NewReportHandler(stubReportService{
+				summary: func(context.Context, reporting.SummaryParams) (reporting.Summary, error) {
+					assert.Fail(t, "service was called for an invalid household path")
+					return reporting.Summary{}, nil
+				},
+			}, discardLogger())
+
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/households/"+raw+"/reports/summary?from=2026-10-01&to=2026-10-31", nil)
+			request.SetPathValue("householdID", raw)
+			recorder := serveEntryRequest(t, activeEntrySession(), handler.Summary, request)
+
+			require.Equal(t, http.StatusNotFound, recorder.Code, "body = %s", recorder.Body.String())
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+			assert.Equal(t, "not_found", body.Error.Code, "error code")
+		})
+	}
+}
+
+func TestReportHandlerRejectsHouseholdSelectors(t *testing.T) {
+	householdID := uuid.New()
+	handler := NewReportHandler(stubReportService{
+		summary: func(context.Context, reporting.SummaryParams) (reporting.Summary, error) {
+			assert.Fail(t, "service was called with a household selector")
+			return reporting.Summary{}, nil
+		},
+	}, discardLogger())
+
+	for _, query := range []string{
+		"?from=2026-10-01&to=2026-10-31&household_id=" + householdID.String(),
+		"?from=2026-10-01&to=2026-10-31&householdId=",
+	} {
+		t.Run(query, func(t *testing.T) {
+			recorder := serveEntryRequest(t, activeEntrySession(), handler.Summary,
+				nestedSummaryRequest(householdID, query))
+
+			require.Equal(t, http.StatusBadRequest, recorder.Code, "body = %s", recorder.Body.String())
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+			assert.Equal(t, "invalid_request", body.Error.Code, "error code")
+		})
+	}
 }
 
 func TestReportHandlerTranslatesQuery(t *testing.T) {
@@ -34,11 +113,8 @@ func TestReportHandlerTranslatesQuery(t *testing.T) {
 		},
 	}, discardLogger())
 
-	recorder := serveEntryRequest(t, session, handler.Summary, httptest.NewRequest(
-		http.MethodGet,
-		"/api/v1/reports/summary?from=2026-10-01&to=2026-10-31&scope=all&currency=EUR&household_id="+householdID.String(),
-		nil,
-	))
+	recorder := serveEntryRequest(t, session, handler.Summary,
+		nestedSummaryRequest(householdID, "?from=2026-10-01&to=2026-10-31&scope=all&currency=EUR"))
 
 	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
 	assert.Equal(t, householdID, got.HouseholdID, "params = %+v", got)
@@ -60,7 +136,8 @@ func TestReportHandlerRejectsInvalidRequests(t *testing.T) {
 		{name: "padded from", query: "from=%202026-10-01&to=2026-10-31", wantStatus: http.StatusUnprocessableEntity},
 		{name: "whitespace-only from", query: "from=+&to=2026-10-31", wantStatus: http.StatusUnprocessableEntity},
 		{name: "invalid scope", query: "from=2026-10-01&to=2026-10-31&scope=everyone", wantStatus: http.StatusBadRequest},
-		{name: "invalid household", query: "from=2026-10-01&to=2026-10-31&household_id=nope", wantStatus: http.StatusNotFound},
+		{name: "household selector", query: "from=2026-10-01&to=2026-10-31&household_id=nope", wantStatus: http.StatusBadRequest},
+		{name: "malformed query", query: "from=2026-10-01&to=%ZZ", wantStatus: http.StatusBadRequest},
 	}
 
 	for _, tt := range tests {
@@ -71,8 +148,9 @@ func TestReportHandlerRejectsInvalidRequests(t *testing.T) {
 					return reporting.Summary{}, nil
 				},
 			}, discardLogger())
-			recorder := serveEntryRequest(t, activeEntrySession(), handler.Summary,
-				httptest.NewRequest(http.MethodGet, "/api/v1/reports/summary?"+tt.query, nil))
+			session := activeEntrySession()
+			recorder := serveEntryRequest(t, session, handler.Summary,
+				nestedSummaryRequest(*session.ActiveHouseholdID, "?"+tt.query))
 			assert.Equal(t, tt.wantStatus, recorder.Code)
 		})
 	}
@@ -98,8 +176,9 @@ func TestReportHandlerMapsServiceErrors(t *testing.T) {
 					return reporting.Summary{}, tt.err
 				},
 			}, discardLogger())
-			recorder := serveEntryRequest(t, activeEntrySession(), handler.Summary,
-				httptest.NewRequest(http.MethodGet, "/api/v1/reports/summary?from=2026-10-01&to=2026-10-31", nil))
+			session := activeEntrySession()
+			recorder := serveEntryRequest(t, session, handler.Summary,
+				nestedSummaryRequest(*session.ActiveHouseholdID, "?from=2026-10-01&to=2026-10-31"))
 
 			require.Equal(t, tt.wantStatus, recorder.Code, "body = %s", recorder.Body.String())
 
@@ -133,7 +212,7 @@ func TestReportHandlerMissingRateData(t *testing.T) {
 
 	session := activeEntrySession()
 	recorder := serveEntryRequest(t, session, handler.Summary,
-		httptest.NewRequest(http.MethodGet, "/api/v1/reports/summary?from=2026-10-01&to=2026-10-31", nil))
+		nestedSummaryRequest(*session.ActiveHouseholdID, "?from=2026-10-01&to=2026-10-31"))
 
 	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
 

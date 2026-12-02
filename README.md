@@ -182,8 +182,8 @@ which household to read or write. The picker links directly to another
 household, so forms open in other tabs keep their original household. `/app`
 starts with the session's last-used accessible household (or the oldest
 accessible household if none is remembered); users without memberships go to
-onboarding. Income, spending, and exchange-rate JSON collections take the
-household from the URL path, not from the session preference.
+onboarding. Finance and report JSON requests take the household from the URL
+path; only the `/app` landing redirect uses the session preference.
 Creating a household inserts the household, its admin membership, currency
 defaults, and the session preference in one transaction. The creating admin
 chooses the currency that seeds the income, spending, and display defaults;
@@ -242,23 +242,24 @@ GET  /api/v1/households/{id}/exchange-rates
 POST /api/v1/households/{id}/exchange-rates
 PATCH /api/v1/exchange-rates/{id}
 DELETE /api/v1/exchange-rates/{id}
-GET  /api/v1/reports/summary?from=&to=&currency=&scope=&household_id=
+GET  /api/v1/households/{id}/reports/summary?from=&to=&currency=&scope=
 ```
 
 Entry lists accept `scope=mine|all`, `from`, `to`, `page`, and `page_size`.
 Members can only use `mine`; admins can view the whole household with `all`.
 Household-wide entries are admin-only to create, view, edit, and delete.
 
-Income, spending, and exchange-rate collections are nested under the household
-they read or write, so a client never depends on a session preference to select
-one. Item routes stay flat: an ID already identifies its household, and access
-is authorized against the stored household. A successful nested `POST` returns
-`201` with the flat item `Location`, for example `/api/v1/spendings/42`.
-Nested routes reject a `household_id` or `householdId` query parameter, even
-empty or matching, with `400 invalid_request`; neither is a request body field.
-A malformed query string is also `400 invalid_request`. Household and invitation
+Income, spending, exchange-rate, and report-summary routes are nested under the
+household they read or write, so a client never depends on a session preference
+to select one. Item routes stay flat: an ID already identifies its household,
+and access is authorized against the stored household. A successful nested
+`POST` returns `201` with the flat item `Location`, for example
+`/api/v1/spendings/42`. Nested routes reject a malformed query string and a
+`household_id` or `householdId` query parameter, even empty or matching, with
+`400 invalid_request`; neither is a request body field. Household and invitation
 path IDs must be canonical UUIDs, so a wrapped or braced value is `404`, and a
-malformed or inaccessible path household returns `404`.
+malformed or inaccessible path household returns `404`. Household discovery
+through `GET /api/v1/households` needs no selected household.
 
 ## Invitations and preferences
 
@@ -325,13 +326,14 @@ with both currencies unselected. Rate collections are nested under the
 household; update and delete use the flat rate ID. Exchange-rate IDs use the
 same positive integer route and decimal-string JSON representation as entries.
 
-The report page and `GET /api/v1/reports/summary` convert entries into a chosen
-display currency. Each summary is one database snapshot: display options,
-currencies, rates, and entries (including category codes) are read in a
-read-only `REPEATABLE READ` transaction. When a required rate is unavailable,
-totals are incomplete and the summary lists the missing currency pairs and
-entry dates; affected entries are never treated as zero. Admins can switch between their data and the whole household;
-members see only their own data.
+The report page and `GET /api/v1/households/{id}/reports/summary` convert
+entries into a chosen display currency. Each summary is one database snapshot:
+display options, currencies, rates, and entries (including category codes) are
+read in a read-only `REPEATABLE READ` transaction. When a required rate is
+unavailable, totals are incomplete and the summary lists the missing currency
+pairs and entry dates; affected entries are never treated as zero. Admins can
+switch between their data and the whole household; members see only their own
+data.
 
 The summary's `spending_categories` array includes only categories with spending
 in the selected range and scope, in catalog order with Uncategorized last. An

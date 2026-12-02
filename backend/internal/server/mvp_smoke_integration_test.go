@@ -55,7 +55,7 @@ func TestMVPWorkflowSmoke(t *testing.T) {
 	})
 
 	response = admin.apiRequest(t, http.MethodGet,
-		"/api/v1/reports/summary?scope=all&from=2026-11-01&to=2026-11-30&currency=RSD", nil, "")
+		reportPath(homeID)+"?scope=all&from=2026-11-01&to=2026-11-30&currency=RSD", nil, "")
 	if !assert.Equal(t, http.StatusOK, response.StatusCode, "summary") {
 		t.Fatalf("body:\n%s", readBody(t, response))
 	}
@@ -67,7 +67,7 @@ func TestMVPWorkflowSmoke(t *testing.T) {
 	assert.True(t, summary.Summary.Complete, "summary = %+v", summary.Summary)
 
 	response = member.apiRequest(t, http.MethodGet,
-		"/api/v1/reports/summary?scope=mine&from=2026-11-01&to=2026-11-30&currency=RSD", nil, "")
+		reportPath(homeID)+"?scope=mine&from=2026-11-01&to=2026-11-30&currency=RSD", nil, "")
 	var memberSummary summaryEnvelope
 	decodeBody(t, response, &memberSummary)
 	assert.Equal(t, http.StatusOK, response.StatusCode, "member summary = %+v", memberSummary.Summary)
