@@ -212,27 +212,39 @@ func TestHouseholdHandlerMapsServiceErrors(t *testing.T) {
 }
 
 func TestHouseholdHandlerRejectsMalformedPathID(t *testing.T) {
-	called := false
-	handler := NewHouseholdHandler(stubHouseholdService{
-		get: func(context.Context, uuid.UUID, uuid.UUID) (households.Household, error) {
-			called = true
-			return households.Household{}, nil
-		},
-	}, discardLogger())
+	canonical := uuid.NewString()
+	for _, raw := range []string{
+		"not-a-uuid",
+		"x" + canonical + "x",
+		canonical + "x",
+		"{" + canonical + "}",
+		"urn:uuid:" + canonical,
+		strings.ReplaceAll(canonical, "-", ""),
+	} {
+		t.Run(raw, func(t *testing.T) {
+			called := false
+			handler := NewHouseholdHandler(stubHouseholdService{
+				get: func(context.Context, uuid.UUID, uuid.UUID) (households.Household, error) {
+					called = true
+					return households.Household{}, nil
+				},
+			}, discardLogger())
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/households/not-a-uuid", nil)
-	request.SetPathValue("householdID", "not-a-uuid")
-	request.AddCookie(&http.Cookie{Name: auth.DefaultSessionCookieName, Value: "raw"})
-	recorder := httptest.NewRecorder()
-	userID := uuid.New()
-	auth.NewMiddleware(
-		stubSessionLookup{session: auth.Session{UserID: userID, User: auth.User{ID: userID}}},
-		auth.CookieConfig{},
-		discardLogger(),
-	).Load(http.HandlerFunc(handler.Get)).ServeHTTP(recorder, request)
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/households/"+raw, nil)
+			request.SetPathValue("householdID", raw)
+			request.AddCookie(&http.Cookie{Name: auth.DefaultSessionCookieName, Value: "raw"})
+			recorder := httptest.NewRecorder()
+			userID := uuid.New()
+			auth.NewMiddleware(
+				stubSessionLookup{session: auth.Session{UserID: userID, User: auth.User{ID: userID}}},
+				auth.CookieConfig{},
+				discardLogger(),
+			).Load(http.HandlerFunc(handler.Get)).ServeHTTP(recorder, request)
 
-	assert.Equal(t, http.StatusNotFound, recorder.Code)
-	assert.False(t, called, "service was called for a malformed household ID")
+			assert.Equal(t, http.StatusNotFound, recorder.Code)
+			assert.False(t, called, "service was called for a malformed household ID")
+		})
+	}
 }
 
 func TestCurrencyChoice(t *testing.T) {

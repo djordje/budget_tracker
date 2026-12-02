@@ -274,4 +274,16 @@ func TestHouseholdAPIAuthorizationAndContracts(t *testing.T) {
 	response = ada.apiRequest(t, http.MethodGet, "/api/v1/households/not-a-uuid", nil, "")
 	assert.Equal(t, http.StatusNotFound, response.StatusCode, "invalid household ID status")
 	assert.NoError(t, response.Body.Close(), "close response body")
+
+	// uuid.Parse accepts wrappers and other encodings; route segments do not.
+	for _, raw := range []string{"x" + homeID.String() + "x", "{" + homeID.String() + "}"} {
+		response = ada.apiRequest(t, http.MethodGet, "/api/v1/households/"+raw, nil, "")
+		assert.Equal(t, http.StatusNotFound, response.StatusCode, "non-canonical household ID %q", raw)
+		assert.NoError(t, response.Body.Close(), "close response body")
+	}
+
+	response = ada.apiRequest(t, http.MethodDelete,
+		"/api/v1/households/"+homeID.String()+"/invitations/x"+uuid.NewString()+"x", nil, adaCSRF)
+	assert.Equal(t, http.StatusNotFound, response.StatusCode, "non-canonical invitation ID")
+	assert.NoError(t, response.Body.Close(), "close response body")
 }

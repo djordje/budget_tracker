@@ -137,6 +137,20 @@ func TestScopedHTMLKeepsTwoTabsIndependent(t *testing.T) {
 	}
 }
 
+func TestMalformedHouseholdPathDoesNotResolve(t *testing.T) {
+	client := newTestClient(t)
+	csrf := client.registerHTML(t, "ada@example.com")
+	homeID := createHouseholdHTML(t, client, csrf, "Home")
+	for _, raw := range []string{"x" + homeID.String() + "x", "{" + homeID.String() + "}"} {
+		response, err := client.noRedirect.Get(client.baseURL + "/app/" + raw + "/entries")
+		require.NoError(t, err, "GET malformed household path")
+		body := readBody(t, response)
+		assert.Equal(t, http.StatusNotFound, response.StatusCode, "malformed household path %q", raw)
+		assert.Empty(t, response.Header.Get("Location"), "malformed household path %q", raw)
+		assert.Contains(t, body, "Page not found", "malformed household path %q", raw)
+	}
+}
+
 func TestInvalidEnhancedFiltersShowFullPageError(t *testing.T) {
 	client := newTestClient(t)
 	csrf := client.registerHTML(t, "ada@example.com")

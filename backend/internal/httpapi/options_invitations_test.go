@@ -106,6 +106,24 @@ func TestRevokeInvitationBindsBothPathIDs(t *testing.T) {
 		assert.False(t, called, "service was called with a malformed household ID")
 	})
 
+	t.Run("malformed invitation", func(t *testing.T) {
+		called := false
+		handler := NewHouseholdHandler(stubHouseholdService{
+			revokeInvitation: func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {
+				called = true
+				return nil
+			},
+		}, discardLogger())
+		raw := "x" + invitationID.String() + "x"
+		request := httptest.NewRequest(http.MethodDelete, "/api/v1/households/"+householdID.String()+"/invitations/"+raw, nil)
+		request.SetPathValue("householdID", householdID.String())
+		request.SetPathValue("invitationID", raw)
+		recorder := serveEntryRequest(t, activeEntrySession(), handler.RevokeInvitation, request)
+
+		assert.Equal(t, http.StatusNotFound, recorder.Code)
+		assert.False(t, called, "service was called with a malformed invitation ID")
+	})
+
 	t.Run("mismatched pair", func(t *testing.T) {
 		handler := NewHouseholdHandler(stubHouseholdService{
 			revokeInvitation: func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) error {

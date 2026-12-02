@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
-
 	"budgettracker/internal/auth"
 	"budgettracker/internal/households"
 )
@@ -161,7 +159,7 @@ func (h *HouseholdHandler) RevokeInvitation(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	invitationID, err := uuid.Parse(r.PathValue("invitationID"))
+	invitationID, err := pathUUID(r.PathValue("invitationID"))
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "Invitation not found.")
 		return

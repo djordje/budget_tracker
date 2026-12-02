@@ -175,19 +175,22 @@ func TestCreateHouseholdRendersActivationFailure(t *testing.T) {
 
 func TestMalformedHouseholdIDRendersErrorPage(t *testing.T) {
 	handler := newTestHandler(t)
+	canonical := uuid.NewString()
 	tests := []struct {
-		name   string
-		method string
-		path   string
-		handle http.HandlerFunc
+		name      string
+		method    string
+		pathValue string
+		handle    http.HandlerFunc
 	}{
-		{name: "settings", method: http.MethodGet, path: "/app/households/not-a-uuid/settings", handle: handler.HouseholdSettings},
-		{name: "update", method: http.MethodPost, path: "/app/households/not-a-uuid/settings", handle: handler.UpdateHousehold},
+		{name: "settings", method: http.MethodGet, pathValue: "not-a-uuid", handle: handler.HouseholdSettings},
+		{name: "update", method: http.MethodPost, pathValue: "not-a-uuid", handle: handler.UpdateHousehold},
+		{name: "wrapped", method: http.MethodGet, pathValue: "x" + canonical + "x", handle: handler.HouseholdSettings},
+		{name: "braced", method: http.MethodPost, pathValue: "{" + canonical + "}", handle: handler.UpdateHousehold},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := httptest.NewRequest(tt.method, tt.path, nil)
-			request.SetPathValue("householdID", "not-a-uuid")
+			request := httptest.NewRequest(tt.method, "/app/households/"+tt.pathValue+"/settings", nil)
+			request.SetPathValue("householdID", tt.pathValue)
 			recorder := httptest.NewRecorder()
 
 			tt.handle(recorder, request)
@@ -197,6 +200,36 @@ func TestMalformedHouseholdIDRendersErrorPage(t *testing.T) {
 			body := recorder.Body.String()
 			assert.Contains(t, body, `<html lang="en"`, "error response is not the styled page")
 			assert.Contains(t, body, "Household not found", "error response copy")
+		})
+	}
+}
+
+func TestRevokeInvitationRejectsMalformedPathIDs(t *testing.T) {
+	handler := newTestHandler(t)
+	householdID := uuid.NewString()
+	invitationID := uuid.NewString()
+	tests := []struct {
+		name       string
+		household  string
+		invitation string
+	}{
+		{name: "wrapped invitation", household: householdID, invitation: "x" + invitationID + "x"},
+		{name: "braced invitation", household: householdID, invitation: "{" + invitationID + "}"},
+		{name: "bare hex invitation", household: householdID, invitation: strings.ReplaceAll(invitationID, "-", "")},
+		{name: "wrapped household", household: "x" + householdID + "x", invitation: invitationID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost,
+				"/app/households/"+tt.household+"/invitations/"+tt.invitation+"/delete", nil)
+			request.SetPathValue("householdID", tt.household)
+			request.SetPathValue("invitationID", tt.invitation)
+			recorder := httptest.NewRecorder()
+
+			handler.RevokeHouseholdInvitation(recorder, request)
+
+			require.Equal(t, http.StatusNotFound, recorder.Code, "body = %s", recorder.Body.String())
+			assert.Empty(t, recorder.Header().Get("Location"), "malformed IDs returned a redirect")
 		})
 	}
 }

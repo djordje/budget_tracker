@@ -197,7 +197,7 @@ func (h *HouseholdHandler) handleError(w http.ResponseWriter, r *http.Request, e
 }
 
 func householdIDFromPath(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	id, err := uuid.Parse(r.PathValue("householdID"))
+	id, err := pathUUID(r.PathValue("householdID"))
 	if err != nil {
 		WriteError(w, http.StatusNotFound, "not_found", "Household not found.")
 		return uuid.Nil, false
