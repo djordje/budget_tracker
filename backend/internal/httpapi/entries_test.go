@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,6 +69,14 @@ func serveEntryRequest(t *testing.T, session auth.Session, handler http.HandlerF
 	return recorder
 }
 
+// nestedHouseholdRequest builds a request for a nested household collection
+// with the path value the router would have set.
+func nestedHouseholdRequest(method string, householdID uuid.UUID, kind, query string, body io.Reader) *http.Request {
+	request := httptest.NewRequest(method, "/api/v1/households/"+householdID.String()+"/"+kind+query, body)
+	request.SetPathValue("householdID", householdID.String())
+	return request
+}
+
 func activeEntrySession() auth.Session {
 	userID := uuid.New()
 	householdID := uuid.New()
@@ -78,24 +87,141 @@ func activeEntrySession() auth.Session {
 	}
 }
 
-func TestEntryHandlerRequiresActiveHousehold(t *testing.T) {
+func TestEntryHandlerUsesPathHousehold(t *testing.T) {
+	userID := uuid.New()
+	householdID := uuid.New()
+	session := auth.Session{UserID: userID, User: auth.User{ID: userID}}
+
+	var listParams finance.ListParams
+	var createParams finance.CreateParams
 	handler := NewEntryHandler(stubEntryService{
-		list: func(context.Context, finance.ListParams) (finance.ListResult, error) {
-			assert.Fail(t, "service was called without an active household")
+		list: func(_ context.Context, params finance.ListParams) (finance.ListResult, error) {
+			listParams = params
 			return finance.ListResult{}, nil
+		},
+		create: func(_ context.Context, params finance.CreateParams) (finance.Entry, error) {
+			createParams = params
+			return finance.Entry{ID: 9, Kind: params.Kind, HouseholdID: params.HouseholdID}, nil
 		},
 	}, discardLogger())
 
-	userID := uuid.New()
-	session := auth.Session{UserID: userID, User: auth.User{ID: userID}}
-	recorder := serveEntryRequest(t, session, handler.ListIncome,
-		httptest.NewRequest(http.MethodGet, "/api/v1/incomes", nil))
+	for _, tc := range []struct {
+		kind   string
+		list   http.HandlerFunc
+		create http.HandlerFunc
+	}{
+		{kind: "incomes", list: handler.ListIncome, create: handler.CreateIncome},
+		{kind: "spendings", list: handler.ListSpending, create: handler.CreateSpending},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			recorder := serveEntryRequest(t, session, tc.list,
+				nestedHouseholdRequest(http.MethodGet, householdID, tc.kind, "", nil))
+			require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
+			assert.Equal(t, householdID, listParams.HouseholdID, "params = %+v", listParams)
+			assert.Equal(t, userID, listParams.ActorID, "params = %+v", listParams)
 
-	require.Equal(t, http.StatusUnprocessableEntity, recorder.Code, "body = %s", recorder.Body.String())
+			recorder = serveEntryRequest(t, session, tc.create,
+				nestedHouseholdRequest(http.MethodPost, householdID, tc.kind, "", strings.NewReader(`{"amount":"12.34"}`)))
+			require.Equal(t, http.StatusCreated, recorder.Code, "body = %s", recorder.Body.String())
+			assert.Equal(t, householdID, createParams.HouseholdID, "params = %+v", createParams)
+			assert.Equal(t, userID, createParams.ActorID, "params = %+v", createParams)
+			assert.Equal(t, "/api/v1/"+tc.kind+"/9", recorder.Header().Get("Location"), "Location")
+		})
+	}
+}
 
+func TestEntryHandlerRejectsInvalidHouseholdPath(t *testing.T) {
+	for _, raw := range []string{"", "abc", "0", "4d1f"} {
+		t.Run(raw, func(t *testing.T) {
+			handler := NewEntryHandler(stubEntryService{
+				list: func(context.Context, finance.ListParams) (finance.ListResult, error) {
+					assert.Fail(t, "service was called for an invalid household path")
+					return finance.ListResult{}, nil
+				},
+				create: func(context.Context, finance.CreateParams) (finance.Entry, error) {
+					assert.Fail(t, "service was called for an invalid household path")
+					return finance.Entry{}, nil
+				},
+			}, discardLogger())
+
+			for _, tc := range []struct {
+				name    string
+				handler http.HandlerFunc
+				method  string
+			}{
+				{name: "list", handler: handler.ListIncome, method: http.MethodGet},
+				{name: "create", handler: handler.CreateSpending, method: http.MethodPost},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					request := httptest.NewRequest(tc.method, "/api/v1/households/"+raw+"/incomes", strings.NewReader(`{"amount":"1"}`))
+					request.SetPathValue("householdID", raw)
+					recorder := serveEntryRequest(t, activeEntrySession(), tc.handler, request)
+
+					require.Equal(t, http.StatusNotFound, recorder.Code, "body = %s", recorder.Body.String())
+					var body ErrorResponse
+					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+					assert.Equal(t, "not_found", body.Error.Code, "error code")
+				})
+			}
+		})
+	}
+}
+
+func TestEntryHandlerRejectsHouseholdSelectors(t *testing.T) {
+	householdID := uuid.New()
+	handler := NewEntryHandler(stubEntryService{
+		list: func(context.Context, finance.ListParams) (finance.ListResult, error) {
+			assert.Fail(t, "service was called with a household selector")
+			return finance.ListResult{}, nil
+		},
+		create: func(context.Context, finance.CreateParams) (finance.Entry, error) {
+			assert.Fail(t, "service was called with a household selector")
+			return finance.Entry{}, nil
+		},
+	}, discardLogger())
+
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		method  string
+		query   string
+		body    io.Reader
+	}{
+		{name: "list snake case", handler: handler.ListIncome, method: http.MethodGet, query: "?household_id=" + householdID.String()},
+		{name: "list camel case", handler: handler.ListSpending, method: http.MethodGet, query: "?householdId="},
+		{name: "list empty", handler: handler.ListIncome, method: http.MethodGet, query: "?household_id="},
+		{name: "list malformed", handler: handler.ListIncome, method: http.MethodGet, query: "?scope=%ZZ"},
+		{name: "create query", handler: handler.CreateIncome, method: http.MethodPost, query: "?household_id=" + householdID.String(), body: strings.NewReader(`{"amount":"1"}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := serveEntryRequest(t, activeEntrySession(), tc.handler,
+				nestedHouseholdRequest(tc.method, householdID, "incomes", tc.query, tc.body))
+
+			require.Equal(t, http.StatusBadRequest, recorder.Code, "body = %s", recorder.Body.String())
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+			assert.Equal(t, "invalid_request", body.Error.Code, "error code")
+		})
+	}
+}
+
+func TestEntryHandlerRejectsHouseholdBodyField(t *testing.T) {
+	householdID := uuid.New()
+	handler := NewEntryHandler(stubEntryService{
+		create: func(context.Context, finance.CreateParams) (finance.Entry, error) {
+			assert.Fail(t, "service was called with a household body field")
+			return finance.Entry{}, nil
+		},
+	}, discardLogger())
+
+	recorder := serveEntryRequest(t, activeEntrySession(), handler.CreateIncome,
+		nestedHouseholdRequest(http.MethodPost, householdID, "incomes", "",
+			strings.NewReader(`{"amount":"1","household_id":"`+householdID.String()+`"}`)))
+
+	require.Equal(t, http.StatusBadRequest, recorder.Code, "body = %s", recorder.Body.String())
 	var body ErrorResponse
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
-	assert.NotEmpty(t, body.Error.Fields["household_id"], "fields = %v, want a household_id error", body.Error.Fields)
+	assert.Equal(t, "invalid_request", body.Error.Code, "error code")
 }
 
 func TestEntryHandlerRejectsInvalidPathIDs(t *testing.T) {
@@ -128,8 +254,10 @@ func TestEntryHandlerParsesQuery(t *testing.T) {
 		},
 	}, discardLogger())
 
-	recorder := serveEntryRequest(t, activeEntrySession(), handler.ListIncome,
-		httptest.NewRequest(http.MethodGet, "/api/v1/incomes?scope=all&from=2026-10-01&to=2026-10-31&page=2&page_size=5", nil))
+	session := activeEntrySession()
+	recorder := serveEntryRequest(t, session, handler.ListIncome,
+		nestedHouseholdRequest(http.MethodGet, *session.ActiveHouseholdID, "incomes",
+			"?scope=all&from=2026-10-01&to=2026-10-31&page=2&page_size=5", nil))
 
 	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
 	assert.Equal(t, finance.ScopeAll, got.Scope, "params = %+v", got)
@@ -164,8 +292,9 @@ func TestEntryHandlerRejectsInvalidQuery(t *testing.T) {
 					return finance.ListResult{}, nil
 				},
 			}, discardLogger())
-			recorder := serveEntryRequest(t, activeEntrySession(), handler.ListIncome,
-				httptest.NewRequest(http.MethodGet, "/api/v1/incomes?"+tt.query, nil))
+			session := activeEntrySession()
+			recorder := serveEntryRequest(t, session, handler.ListIncome,
+				nestedHouseholdRequest(http.MethodGet, *session.ActiveHouseholdID, "incomes", "?"+tt.query, nil))
 			require.Equal(t, http.StatusBadRequest, recorder.Code, "body = %s", recorder.Body.String())
 
 			var body ErrorResponse
@@ -184,8 +313,9 @@ func TestEntryHandlerTreatsZeroPaginationAsDefault(t *testing.T) {
 		},
 	}, discardLogger())
 
-	recorder := serveEntryRequest(t, activeEntrySession(), handler.ListIncome,
-		httptest.NewRequest(http.MethodGet, "/api/v1/incomes?page=0&page_size=0", nil))
+	session := activeEntrySession()
+	recorder := serveEntryRequest(t, session, handler.ListIncome,
+		nestedHouseholdRequest(http.MethodGet, *session.ActiveHouseholdID, "incomes", "?page=0&page_size=0", nil))
 
 	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
 	assert.Zero(t, got.Page, "params = %+v", got)
@@ -248,13 +378,12 @@ func TestEntryHandlerCreateResponse(t *testing.T) {
 	}, discardLogger())
 
 	recorder := serveEntryRequest(t, session, handler.CreateIncome,
-		httptest.NewRequest(http.MethodPost, "/api/v1/incomes", strings.NewReader(`{"amount":"12.34"}`)))
+		nestedHouseholdRequest(http.MethodPost, householdID, "incomes", "", strings.NewReader(`{"amount":"12.34"}`)))
 
 	require.Equal(t, http.StatusCreated, recorder.Code, "body = %s", recorder.Body.String())
 	assert.Equal(t, householdID, got.HouseholdID, "params = %+v", got)
 	assert.Equal(t, session.User.ID, got.ActorID, "params = %+v", got)
 	assert.Equal(t, "/api/v1/incomes/42", recorder.Header().Get("Location"), "Location")
-
 	var body entryResponse
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
 	assert.Equal(t, "42", body.Entry.ID, "entry = %+v", body.Entry)
@@ -285,8 +414,9 @@ func TestEntryHandlerListEnvelope(t *testing.T) {
 		},
 	}, discardLogger())
 
-	recorder := serveEntryRequest(t, activeEntrySession(), handler.ListSpending,
-		httptest.NewRequest(http.MethodGet, "/api/v1/spendings", nil))
+	session := activeEntrySession()
+	recorder := serveEntryRequest(t, session, handler.ListSpending,
+		nestedHouseholdRequest(http.MethodGet, *session.ActiveHouseholdID, "spendings", "", nil))
 
 	require.Equal(t, http.StatusOK, recorder.Code, "body = %s", recorder.Body.String())
 

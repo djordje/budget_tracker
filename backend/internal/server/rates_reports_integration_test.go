@@ -185,13 +185,13 @@ func TestSummaryAPI(t *testing.T) {
 		"rate": "100", "rate_date": "2026-10-01", "is_monthly": true,
 	})
 
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/incomes", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "incomes", map[string]any{
 		"amount": "100", "entry_date": "2026-10-15",
 	})
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/spendings", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "spendings", map[string]any{
 		"amount": "10", "currency_code": "EUR", "entry_date": "2026-10-15",
 	})
-	createEntryAPI(t, member, memberCSRF, "/api/v1/incomes", map[string]any{
+	createEntryAPI(t, member, memberCSRF, homeID, "incomes", map[string]any{
 		"amount": "20", "currency_code": "USD", "entry_date": "2026-10-15",
 	})
 
@@ -219,7 +219,7 @@ func TestSummaryAPI(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, response.StatusCode, "member all summary")
 	assert.NoError(t, response.Body.Close(), "close response body")
 
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/spendings", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "spendings", map[string]any{
 		"amount": "5", "currency_code": "GBP", "entry_date": "2026-10-15",
 	})
 	response = admin.apiRequest(t, http.MethodGet, "/api/v1/reports/summary?scope=all&from=2026-10-01&to=2026-10-31&currency=RSD", nil, "")

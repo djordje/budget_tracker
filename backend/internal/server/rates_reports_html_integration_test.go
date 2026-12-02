@@ -111,10 +111,10 @@ func TestReportsHTMLFlow(t *testing.T) {
 		"from_currency_code": "EUR", "to_currency_code": "RSD",
 		"rate": "117.5", "rate_date": "2026-10-15",
 	})
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/incomes", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "incomes", map[string]any{
 		"amount": "100", "entry_date": "2026-10-15",
 	})
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/spendings", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "spendings", map[string]any{
 		"amount": "10", "currency_code": "EUR", "entry_date": "2026-10-15",
 	})
 
@@ -126,7 +126,7 @@ func TestReportsHTMLFlow(t *testing.T) {
 		assert.Contains(t, body, want, "report")
 	}
 
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/spendings", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "spendings", map[string]any{
 		"amount": "5", "currency_code": "GBP", "entry_date": "2026-10-15",
 	})
 	response, err = admin.follow.Get(admin.baseURL + base + "/reports?from=2026-10-01&to=2026-10-31&currency=RSD")
@@ -152,7 +152,7 @@ func TestReportsHTMLFlow(t *testing.T) {
 		require.NoError(t, err, "add member")
 	}
 	member.visitHouseholdEntries(t, homeID)
-	createEntryAPI(t, member, memberCSRF, "/api/v1/incomes", map[string]any{
+	createEntryAPI(t, member, memberCSRF, homeID, "incomes", map[string]any{
 		"amount": "20", "currency_code": "RSD", "entry_date": "2026-10-15",
 	})
 

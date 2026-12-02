@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -41,6 +44,43 @@ func TestPathUUID(t *testing.T) {
 			}
 			require.NoError(t, err, "pathUUID(%q)", tt.raw)
 			assert.Equal(t, canonical, id.String(), "pathUUID(%q)", tt.raw)
+		})
+	}
+}
+
+func TestParseHouseholdQuery(t *testing.T) {
+	tests := []struct {
+		name       string
+		query      string
+		wantOK     bool
+		wantStatus int
+	}{
+		{name: "absent", query: "?scope=mine&from=2026-10-01", wantOK: true},
+		{name: "pagination", query: "?page=2&page_size=5", wantOK: true},
+		{name: "snake case selector", query: "?household_id=abc", wantStatus: http.StatusBadRequest},
+		{name: "camel case selector", query: "?householdId=", wantStatus: http.StatusBadRequest},
+		{name: "malformed escape", query: "?household_id=%ZZ", wantStatus: http.StatusBadRequest},
+		{name: "malformed separator", query: "?scope=mine;all", wantStatus: http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/households/x"+tt.query, nil)
+			recorder := httptest.NewRecorder()
+
+			query, ok := parseHouseholdQuery(recorder, request)
+
+			require.Equal(t, tt.wantOK, ok, "ok")
+			if tt.wantOK {
+				assert.Equal(t, request.URL.Query(), query, "parsed filters")
+				assert.Zero(t, recorder.Body.Len(), "accepted request wrote a response")
+				return
+			}
+			assert.Nil(t, query, "rejected request returned filters")
+			require.Equal(t, tt.wantStatus, recorder.Code, "body = %s", recorder.Body.String())
+			var body ErrorResponse
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body), "decode response")
+			assert.Equal(t, "invalid_request", body.Error.Code, "error code")
 		})
 	}
 }

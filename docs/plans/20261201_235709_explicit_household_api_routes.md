@@ -1,4 +1,4 @@
-Status: Proposed
+Status: In progress
 
 # Explicit household URLs for the finance API
 

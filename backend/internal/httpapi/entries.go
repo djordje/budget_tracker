@@ -41,12 +41,12 @@ func NewEntryHandler(entries EntryService, logger *slog.Logger) *EntryHandler {
 	return &EntryHandler{entries: entries, logger: logger}
 }
 
-// ListIncome lists income entries for the active household.
+// ListIncome lists income entries for the household in the URL.
 func (h *EntryHandler) ListIncome(w http.ResponseWriter, r *http.Request) {
 	h.list(w, r, finance.KindIncome)
 }
 
-// ListSpending lists spending entries for the active household.
+// ListSpending lists spending entries for the household in the URL.
 func (h *EntryHandler) ListSpending(w http.ResponseWriter, r *http.Request) {
 	h.list(w, r, finance.KindSpending)
 }
@@ -57,31 +57,35 @@ func (h *EntryHandler) list(w http.ResponseWriter, r *http.Request, kind finance
 		WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to access this resource.")
 		return
 	}
-	householdID, ok := activeHouseholdID(w, session)
+	query, ok := parseHouseholdQuery(w, r)
+	if !ok {
+		return
+	}
+	householdID, ok := householdIDFromPath(w, r)
 	if !ok {
 		return
 	}
 
-	scope, err := finance.ParseScope(r.URL.Query().Get("scope"))
+	scope, err := finance.ParseScope(query.Get("scope"))
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "Scope must be mine or all.")
 		return
 	}
-	from, err := finance.ParseOptionalDate(r.URL.Query().Get("from"))
+	from, err := finance.ParseOptionalDate(query.Get("from"))
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "The from date must use YYYY-MM-DD.")
 		return
 	}
-	to, err := finance.ParseOptionalDate(r.URL.Query().Get("to"))
+	to, err := finance.ParseOptionalDate(query.Get("to"))
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid_request", "The to date must use YYYY-MM-DD.")
 		return
 	}
-	page, ok := parseOptionalInt(w, r.URL.Query().Get("page"), "page")
+	page, ok := parseOptionalInt(w, query.Get("page"), "page")
 	if !ok {
 		return
 	}
-	pageSize, ok := parseOptionalInt(w, r.URL.Query().Get("page_size"), "page_size")
+	pageSize, ok := parseOptionalInt(w, query.Get("page_size"), "page_size")
 	if !ok {
 		return
 	}
@@ -132,7 +136,10 @@ func (h *EntryHandler) create(w http.ResponseWriter, r *http.Request, kind finan
 		WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in to access this resource.")
 		return
 	}
-	householdID, ok := activeHouseholdID(w, session)
+	if _, ok := parseHouseholdQuery(w, r); !ok {
+		return
+	}
+	householdID, ok := householdIDFromPath(w, r)
 	if !ok {
 		return
 	}

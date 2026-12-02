@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -31,6 +32,29 @@ func pathUUID(raw string) (uuid.UUID, error) {
 		return uuid.Nil, errInvalidPathID
 	}
 	return uuid.Parse(raw)
+}
+
+// selectorKeys are request fields that used to choose the household. Nested
+// routes take it from the path only, so a selector is rejected even when it is
+// empty or matches the path rather than silently ignored.
+var selectorKeys = []string{"household_id", "householdId"}
+
+// parseHouseholdQuery returns the filters for a nested route or writes an error
+// for a malformed query string or redundant household selector.
+func parseHouseholdQuery(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "The query string is malformed.")
+		return nil, false
+	}
+	for _, key := range selectorKeys {
+		if _, present := query[key]; present {
+			WriteError(w, http.StatusBadRequest, "invalid_request",
+				"The household comes from the URL path; remove the "+key+" selector.")
+			return nil, false
+		}
+	}
+	return query, true
 }
 
 func entryIDFromPath(w http.ResponseWriter, r *http.Request) (int64, bool) {

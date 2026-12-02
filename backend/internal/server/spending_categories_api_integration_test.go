@@ -43,8 +43,9 @@ func TestSpendingCategoriesAPI(t *testing.T) {
 	decodeBody(t, response, &catalog)
 	assert.Contains(t, catalog.Categories, struct{ Code, Label string }{"new_category", "new_category"})
 
-	createAPIHousehold(t, client, csrf, "Home")
-	const spendings = "/api/v1/spendings"
+	homeID := createAPIHousehold(t, client, csrf, "Home")
+	spendings := entriesPath(homeID, "spendings")
+	retiredSpendings := "/api/v1/spendings"
 	for _, tc := range []struct {
 		name          string
 		send          bool
@@ -73,8 +74,8 @@ func TestSpendingCategoriesAPI(t *testing.T) {
 			response := client.apiRequest(t, http.MethodPost, spendings, body, csrf)
 			assertCategoryResponse(t, response, tc.post, tc.created)
 
-			entry := createEntryAPI(t, client, csrf, spendings, map[string]any{"amount": "12", "category_code": "other"})
-			path := spendings + "/" + entry.Entry.ID
+			entry := createEntryAPI(t, client, csrf, homeID, "spendings", map[string]any{"amount": "12", "category_code": "other"})
+			path := retiredSpendings + "/" + entry.Entry.ID
 			delete(body, "amount")
 			body["description"] = "edited"
 			response = client.apiRequest(t, http.MethodPatch, path, body, csrf)
@@ -87,9 +88,9 @@ func TestSpendingCategoriesAPI(t *testing.T) {
 		})
 	}
 
-	const incomes = "/api/v1/incomes"
-	income := createEntryAPI(t, client, csrf, incomes, map[string]any{"amount": "15"})
-	incomeURL := incomes + "/" + income.Entry.ID
+	incomes := entriesPath(homeID, "incomes")
+	income := createEntryAPI(t, client, csrf, homeID, "incomes", map[string]any{"amount": "15"})
+	incomeURL := "/api/v1/incomes/" + income.Entry.ID
 	assertCategoryResponse(t, client.apiRequest(t, http.MethodGet, incomeURL, nil, ""), http.StatusOK, "")
 	for _, value := range []any{nil, "other"} {
 		assertCategoryResponse(t, client.apiRequest(t, http.MethodPost, incomes, map[string]any{"amount": "3", "category_code": value}, csrf), 400, "")
@@ -128,14 +129,14 @@ func assertCategoryResponse(t *testing.T, response *http.Response, status int, c
 func TestCategoryReportAPIWorkedExample(t *testing.T) {
 	client := newTestClient(t)
 	csrf := client.registerHTML(t, "ada@example.com")
-	createAPIHousehold(t, client, csrf, "Home")
+	homeID := createAPIHousehold(t, client, csrf, "Home")
 	for _, body := range []map[string]any{
 		{"amount": "12", "currency_code": "RSD", "category_code": "groceries"},
 		{"amount": "5", "currency_code": "RSD", "category_code": "other"},
 		{"amount": "1", "currency_code": "USD"},
 	} {
 		body["entry_date"] = "2026-10-01"
-		createEntryAPI(t, client, csrf, "/api/v1/spendings", body)
+		createEntryAPI(t, client, csrf, homeID, "spendings", body)
 	}
 	const reportURL = "/api/v1/reports/summary?currency=RSD&from=2026-10-01&to="
 	response := client.apiRequest(t, http.MethodGet, reportURL+"2026-10-01", nil, "")

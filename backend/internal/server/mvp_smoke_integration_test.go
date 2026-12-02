@@ -44,13 +44,13 @@ func TestMVPWorkflowSmoke(t *testing.T) {
 		"from_currency_code": "EUR", "to_currency_code": "RSD",
 		"rate": "117.5", "rate_date": "2026-11-08",
 	})
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/incomes", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "incomes", map[string]any{
 		"amount": "100", "entry_date": "2026-11-08",
 	})
-	createEntryAPI(t, admin, adminCSRF, "/api/v1/spendings", map[string]any{
+	createEntryAPI(t, admin, adminCSRF, homeID, "spendings", map[string]any{
 		"amount": "10", "currency_code": "EUR", "entry_date": "2026-11-08",
 	})
-	createEntryAPI(t, member, memberCSRF, "/api/v1/incomes", map[string]any{
+	createEntryAPI(t, member, memberCSRF, homeID, "incomes", map[string]any{
 		"amount": "20", "entry_date": "2026-11-08",
 	})
 
