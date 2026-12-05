@@ -22,6 +22,7 @@ func TestSpendingCategoryHTMLForms(t *testing.T) {
 	body := readBody(t, response)
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Contains(t, body, `value="" selected>Uncategorized`)
+	assert.Regexp(t, `<option value="taxes_contributions"\s*>Taxes &amp; contributions</option>`, body)
 	assert.Contains(t, body, `>Other</option>`)
 
 	response, err = client.follow.Get(client.baseURL + base + "/incomes/new")

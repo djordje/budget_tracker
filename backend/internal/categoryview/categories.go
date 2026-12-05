@@ -27,6 +27,7 @@ var englishLabels = map[string]string{
 	"pharmacy":                 "Pharmacy",
 	"restaurants":              "Restaurants",
 	"takeaway_delivery":        "Takeaway & delivery",
+	"taxes_contributions":      "Taxes & contributions",
 	"transportation":           "Transportation",
 	"travel":                   "Travel",
 	"utilities_communications": "Utilities & communications",

@@ -34,7 +34,8 @@ func TestSpendingCategoriesAPI(t *testing.T) {
 			assert.Less(t, catalog.Categories[i-1].Label, row.Label)
 		}
 	}
-	assert.Equal(t, []string{"childcare_education", "clothing_footwear", "coffee_shops", "electronics_appliances", "gifts_donations", "groceries", "home_supplies", "housing", "leisure_entertainment", "medical_care", "personal_care", "pets", "pharmacy", "restaurants", "takeaway_delivery", "transportation", "travel", "utilities_communications", "other"}, codes)
+	assert.Equal(t, []string{"childcare_education", "clothing_footwear", "coffee_shops", "electronics_appliances", "gifts_donations", "groceries", "home_supplies", "housing", "leisure_entertainment", "medical_care", "personal_care", "pets", "pharmacy", "restaurants", "takeaway_delivery", "taxes_contributions", "transportation", "travel", "utilities_communications", "other"}, codes)
+	assert.Contains(t, catalog.Categories, struct{ Code, Label string }{"taxes_contributions", "Taxes & contributions"})
 
 	_, err := client.pool.Exec(context.Background(), `INSERT INTO spending_categories (code) VALUES ('new_category')`)
 	require.NoError(t, err)
@@ -131,7 +132,7 @@ func TestCategoryReportAPIWorkedExample(t *testing.T) {
 	csrf := client.registerHTML(t, "ada@example.com")
 	homeID := createAPIHousehold(t, client, csrf, "Home")
 	for _, body := range []map[string]any{
-		{"amount": "12", "currency_code": "RSD", "category_code": "groceries"},
+		{"amount": "12", "currency_code": "RSD", "category_code": "taxes_contributions"},
 		{"amount": "5", "currency_code": "RSD", "category_code": "other"},
 		{"amount": "1", "currency_code": "USD"},
 	} {
@@ -149,7 +150,7 @@ func TestCategoryReportAPIWorkedExample(t *testing.T) {
 	assert.Equal(t, `false`, string(body.Summary["complete"]))
 	assert.JSONEq(t, `[{"from_currency_code":"USD","to_currency_code":"RSD","entry_date":"2026-10-01"}]`, string(body.Summary["missing_rates"]))
 	assert.JSONEq(t, `[
-		{"category_code":"groceries","label":"Groceries","amount_minor":1200,"amount":"12.00","entry_count":1,"included_entry_count":1,"missing_entry_count":0,"complete":true},
+		{"category_code":"taxes_contributions","label":"Taxes & contributions","amount_minor":1200,"amount":"12.00","entry_count":1,"included_entry_count":1,"missing_entry_count":0,"complete":true},
 		{"category_code":"other","label":"Other","amount_minor":500,"amount":"5.00","entry_count":1,"included_entry_count":1,"missing_entry_count":0,"complete":true},
 		{"category_code":null,"label":"Uncategorized","amount_minor":0,"amount":"0.00","entry_count":1,"included_entry_count":0,"missing_entry_count":1,"complete":false}
 	]`, string(body.Summary["spending_categories"]))
