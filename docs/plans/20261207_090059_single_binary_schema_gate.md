@@ -1,4 +1,4 @@
-Status: In progress
+Status: Complete
 
 # One release binary with explicit migrations and a schema gate
 
@@ -6,7 +6,7 @@ Status: In progress
 
 Ship one `budget-tracker` executable that can migrate PostgreSQL or serve HTTP. For a single-instance installation, use the same stop → migrate → start procedure on every upgrade. Accept downtime for the drain, backup (if taken offline), migration and restart rather than asking an operator to classify migrations as safe under live traffic. A normal restart must never modify the schema.
 
-Today `mise run build` produces only the server. `backend/cmd/migrate` is a separate Go command with `up` and `status`; it already embeds the numbered SQL via `backend/db/embed.go`. Both commands require `DATABASE_URL`. The server pings PostgreSQL, but does not compare its expected history with `schema_migrations`. `/readyz` tests connectivity, not schema compatibility. A trial stripped Linux/amd64 build added about 60 KiB for the combined command versus about 9.7 MiB for a second executable; these are packaging evidence, not size targets.
+Before implementation, `mise run build` produced only the server. `backend/cmd/migrate` is a separate Go command with `up` and `status`; it already embeds the numbered SQL via `backend/db/embed.go`. Both commands require `DATABASE_URL`. The server pings PostgreSQL, but does not compare its expected history with `schema_migrations`. `/readyz` tests connectivity, not schema compatibility. A trial stripped Linux/amd64 build added about 60 KiB for the combined command versus about 9.7 MiB for a second executable; these are packaging evidence, not size targets.
 
 Keep the [explicit SQL migration decision](../decisions/0002-postgresql-and-explicit-migrations.md) and the [isolated PostgreSQL fixture approach](./20261126_214417_migration_0009_rollback_fixture.md). No new library, database migration, down migrations, HTTP changes, live schema polling, containers, service units, backup tooling or production deploy automation in this plan. Deliver the executable contract and a host-independent runbook usable by a later deploy script.
 
@@ -43,4 +43,11 @@ Identify actionable failures in stderr/logs without credentials: point a behind/
 
 From one artifact on a host without Go, source or SQL files, an operator can inspect and apply migrations and start the matching server. Neither normal startup nor a failure mutates migration history. Even a reachable database with an unexpected history cannot cause the server to listen. Normal scripted upgrades require no decision about backward compatibility. Preserve buildable intermediate commits; after all slices run `mise run check:all`, review the runbook links and record the actual checks, smoke results and commits before marking complete.
 
-Implementation is approved with the no-argument alias, exact version/checksum gate and runbook scope. Host-specific service supervision, credential provisioning and backup/restore implementation remain deployment work.
+## Delivery and validation
+
+- `56d897b`: read-only history verification. Lint, unit tests, real PostgreSQL integration tests and build passed. Integration cases compared history before and after verification and checked that no ledger was created on a fresh schema.
+- `3cc47be`: unified executable and task updates. `mise run check:all` passed. Against a disposable DB, the migration tasks applied and reported all 12 migrations, the built binary reported status and a no-op `up`, and the development watcher served `/readyz`.
+- `c3041d0`: startup gate. `mise run check:all` passed. Standalone executable smoke: refused fresh and changed histories and a denied ledger read before listening. With schema usage and ledger SELECT, a non-owner reached `/readyz` using the no-argument alias and shut down cleanly on SIGTERM.
+- `38ccac6`: [release runbook](../operations.md#single-instance-release-procedure). A disposable DB populated at 0011 with the preceding release's migrator retained its user row after upgrading to 0012. Repeating `up` was a no-op; the server reached readiness and stopped. In a temporary test build, fixture 0013 committed and fixture 0014 failed: `up` exited 1, `status` reported 0013 applied and 0014 pending, and the gated start did not run. No fixture migrations shipped.
+
+Final `mise run check:all` passed on the delivered code. No production host, proxy, service supervision or backup/restore system was exercised; those remain deployment work.

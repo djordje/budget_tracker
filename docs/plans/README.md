@@ -52,4 +52,4 @@ Rules:
 | 2026-11-27 | [Fast staged pre-commit checks](./20261127_085811_pre_commit_checks.md) | Complete |
 | 2026-11-28 | [Spending categories MVP](./20261128_002735_spending_categories.md) | Complete |
 | 2026-12-01 | [Explicit household URLs for the finance API](./20261201_235709_explicit_household_api_routes.md) | Complete |
-| 2026-12-07 | [One release binary with explicit migrations and a schema gate](./20261207_090059_single_binary_schema_gate.md) | In progress |
+| 2026-12-07 | [One release binary with explicit migrations and a schema gate](./20261207_090059_single_binary_schema_gate.md) | Complete |
