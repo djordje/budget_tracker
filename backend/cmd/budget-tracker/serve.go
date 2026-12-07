@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	dbmigrations "budgettracker/db"
 	"budgettracker/internal/config"
 	"budgettracker/internal/logging"
 	"budgettracker/internal/server"
@@ -34,6 +35,9 @@ func serve() error {
 		return fmt.Errorf("connect to database: %w", err)
 	}
 	defer db.Close()
+	if err := store.VerifyMigrationHistory(ctx, db, dbmigrations.Migrations, "migrations"); err != nil {
+		return fmt.Errorf("verify migration history: %w", err)
+	}
 
 	staticDir := cfg.StaticDir
 	if staticDir != "" {

@@ -363,6 +363,11 @@ assets. With `DATABASE_URL` configured, run `bin/budget-tracker migrate up`
 (apply pending SQL), `bin/budget-tracker migrate status` (report history), or
 `bin/budget-tracker serve` (start HTTP; also the default with no arguments).
 Neither Go nor a source checkout is needed to run the built executable.
+Before opening its HTTP port, the server reads `schema_migrations` and
+requires every recorded version and checksum to match the embedded history
+exactly. It never applies migrations. Run `migrate up` on a fresh or behind
+database; investigate the release/database pairing for divergent history.
+`/readyz` still checks connectivity, not ongoing schema compatibility.
 
 Migrations are numbered SQL files in `backend/db/migrations` named
 `NNNN_description.sql`, applied in version order. Applied versions and their
