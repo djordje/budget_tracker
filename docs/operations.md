@@ -1,7 +1,7 @@
-# Local operations
+# Operations
 
-This project is intentionally local-first. Deployment, hosting, and production
-operations are outside the MVP.
+Development is local-first. The release procedure below defines application
+ordering, not host provisioning or backup automation.
 
 ## Setup and run
 
@@ -38,6 +38,44 @@ mise run css:watch      # watch CSS and templates without running the server
 Migrations are numbered SQL files in `backend/db/migrations`. Applied versions
 and checksums are tracked in `schema_migrations`; never edit an applied
 migration.
+
+## Single-instance release procedure
+
+The release executable embeds both the server and its numbered migrations. No
+checkout, Go toolchain, or separate SQL files are needed on the host. Supply
+`DATABASE_URL` through the environment for each invocation. Use a migration role
+with the privileges needed by the SQL; give the HTTP role normal application
+permissions plus schema usage and `SELECT` on `schema_migrations`, not schema
+ownership. Configure grants for newly created application objects as well.
+Use `APP_ENV=production` for the live server.
+
+**First install:** provision PostgreSQL and roles, run `budget-tracker migrate up`
+from the staged release, then start `budget-tracker serve` only on success.
+Open traffic once `/readyz` succeeds. No arguments is an alias for `serve`.
+
+**Every upgrade, including releases with no pending SQL:**
+
+1. Serialize the entire deployment and stage the new executable or image before
+   downtime. The runner's advisory lock only serializes migration runners.
+2. Drain traffic; stop the old service, prevent automatic restarts, and wait for
+   all old processes to exit. Leave PostgreSQL running. Establish a recoverable
+   pre-upgrade point using a tested restore procedure. If relying on a dump for
+   lossless fallback, take it after all writers have stopped.
+3. Run the **new release's** `budget-tracker migrate up` and wait for exit 0.
+   If already current it succeeds without reapplying SQL. `migrate status` is
+   useful for inspection, but successfully printing the report is not a gate.
+4. Start `budget-tracker serve` from that same release. On startup it compares
+   all recorded versions and checksums before listening. It does not apply or
+   repair migrations, detect manual table changes, or continuously poll history.
+   Reopen traffic after readiness succeeds; `/readyz` checks DB connectivity.
+
+**If migration or startup fails:** keep traffic off; do not automatically
+restart the old binary. Inspect logs and `budget-tracker migrate status`.
+Each migration file commits separately, so earlier files can remain applied
+when a later one rolls back. Correct the cause and retry or fix forward. To
+revert an incompatible release, restore the tested pre-upgrade state before
+starting the matching old executable. Restoring after writes resume can discard
+those writes. Never edit applied checksums or run local `db:reset` in production.
 
 ## Test conventions
 
@@ -127,8 +165,8 @@ goroutines; report those nonfatally and return instead.
   the most recent browser smoke matrix and physical-device gaps.
 - Hard deletion is used; audit history and soft deletion are deferred.
 - MCP write access and native clients are not implemented.
-- Deployment, TLS termination, backups, and production monitoring are outside
-  this phase.
+- Host-specific deployment automation, TLS termination, backup provisioning,
+  and production monitoring are outside this phase.
 
 ## MVP acceptance checks
 

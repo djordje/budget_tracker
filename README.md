@@ -368,6 +368,8 @@ requires every recorded version and checksum to match the embedded history
 exactly. It never applies migrations. Run `migrate up` on a fresh or behind
 database; investigate the release/database pairing for divergent history.
 `/readyz` still checks connectivity, not ongoing schema compatibility.
+Follow the [single-instance release procedure](docs/operations.md#single-instance-release-procedure)
+for upgrade ordering, privileges, and recovery after a failed migration.
 
 Migrations are numbered SQL files in `backend/db/migrations` named
 `NNNN_description.sql`, applied in version order. Applied versions and their
