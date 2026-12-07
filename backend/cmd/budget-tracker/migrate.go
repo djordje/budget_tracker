@@ -17,19 +17,7 @@ import (
 	"budgettracker/internal/store"
 )
 
-func main() {
-	if len(os.Args) != 2 || (os.Args[1] != "up" && os.Args[1] != "status") {
-		fmt.Fprintf(os.Stderr, "usage: %s <up|status>\n", os.Args[0])
-		os.Exit(2)
-	}
-
-	if err := run(os.Args[1]); err != nil {
-		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
-		os.Exit(1)
-	}
-}
-
-func run(command string) error {
+func migrate(command string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)

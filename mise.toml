@@ -98,12 +98,12 @@ run = "docker compose logs -f postgres"
 [tasks."db:migrate"]
 description = "Apply pending database migrations"
 dir = "backend"
-run = "go run ./cmd/migrate up"
+run = "go run ./cmd/budget-tracker migrate up"
 
 [tasks."db:status"]
 description = "Show applied and pending database migrations"
 dir = "backend"
-run = "go run ./cmd/migrate status"
+run = "go run ./cmd/budget-tracker migrate status"
 
 [tasks."db:reset"]
 description = "Recreate the local database and apply migrations"

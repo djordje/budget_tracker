@@ -17,14 +17,7 @@ import (
 	"budgettracker/internal/store"
 )
 
-func main() {
-	if err := run(); err != nil {
-		slog.Error("server failed", "error", err)
-		os.Exit(1)
-	}
-}
-
-func run() error {
+func serve() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)

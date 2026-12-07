@@ -358,6 +358,12 @@ builds use the embedded copies.
 
 ## Database migrations
 
+`mise run build` produces one executable with embedded migrations and web
+assets. With `DATABASE_URL` configured, run `bin/budget-tracker migrate up`
+(apply pending SQL), `bin/budget-tracker migrate status` (report history), or
+`bin/budget-tracker serve` (start HTTP; also the default with no arguments).
+Neither Go nor a source checkout is needed to run the built executable.
+
 Migrations are numbered SQL files in `backend/db/migrations` named
 `NNNN_description.sql`, applied in version order. Applied versions and their
 checksums are tracked in `schema_migrations`; never edit a migration that has
@@ -374,8 +380,7 @@ mise run db:reset    # destroy and recreate the local database
 ```text
 .githooks/             tracked pre-commit hook (opt-in)
 backend/
-  cmd/server/          HTTP server entrypoint
-  cmd/migrate/         migration command
+  cmd/budget-tracker/  server and migration commands
   db/migrations/       numbered SQL migrations
   internal/auth/       credentials, sessions, cookies, and middleware
   internal/config/     environment configuration

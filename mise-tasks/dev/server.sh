@@ -14,4 +14,4 @@ export WEB_STATIC_DIR="$PWD/web/static"
 watchexec --restart --no-meta \
   -w cmd -w internal -w web -w db -w go.mod -w go.sum \
   --exts go,html,mod,sum,sql -- \
-  'go build -o bin/dev-server ./cmd/server && exec ./bin/dev-server'
+  'go build -o bin/dev-server ./cmd/budget-tracker && exec ./bin/dev-server serve'
