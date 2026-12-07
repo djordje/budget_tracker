@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -224,6 +226,36 @@ func AppliedMigrations(ctx context.Context, pool *pgxpool.Pool) ([]AppliedMigrat
 	}
 
 	return applied, nil
+}
+
+// VerifyMigrationHistory checks the entire recorded history without taking a
+// migration lock or changing the database. Deployment serializes upgrades.
+func VerifyMigrationHistory(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, dir string) error {
+	migrations, err := LoadMigrations(fsys, dir)
+	if err != nil {
+		return err
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire schema check connection: %w", err)
+	}
+	defer conn.Release()
+	applied, err := appliedChecksums(ctx, conn)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "42P01" { // undefined_table
+			return fmt.Errorf("schema_migrations not found: run this release's migrate up")
+		}
+		return err
+	}
+	pending, err := preflight(migrations, applied)
+	if err != nil {
+		return fmt.Errorf("investigate the release/database pairing: %w", err)
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("migration %s is pending: run this release's migrate up", pending[0].Label())
+	}
+	return nil
 }
 
 func appliedChecksums(ctx context.Context, conn *pgxpool.Conn) (map[int64]string, error) {

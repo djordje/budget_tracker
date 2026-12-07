@@ -1,4 +1,4 @@
-Status: Proposed
+Status: In progress
 
 # One release binary with explicit migrations and a schema gate
 
@@ -43,4 +43,4 @@ Identify actionable failures in stderr/logs without credentials: point a behind/
 
 From one artifact on a host without Go, source or SQL files, an operator can inspect and apply migrations and start the matching server. Neither normal startup nor a failure mutates migration history. Even a reachable database with an unexpected history cannot cause the server to listen. Normal scripted upgrades require no decision about backward compatibility. Preserve buildable intermediate commits; after all slices run `mise run check:all`, review the runbook links and record the actual checks, smoke results and commits before marking complete.
 
-This plan is proposed, not implemented. An implementation request accepts the recommended no-argument alias, exact version/checksum gate and runbook scope; no separate product decision is required. Host-specific service supervision, credential provisioning and backup/restore implementation remain deployment work.
+Implementation is approved with the no-argument alias, exact version/checksum gate and runbook scope. Host-specific service supervision, credential provisioning and backup/restore implementation remain deployment work.

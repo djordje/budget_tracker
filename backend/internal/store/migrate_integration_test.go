@@ -68,6 +68,47 @@ func TestMigrateAppliesAndTracksMigrations(t *testing.T) {
 	assert.Empty(t, applied, "second Migrate() applied migrations")
 }
 
+func TestVerifyMigrationHistory(t *testing.T) {
+	for _, tc := range []struct{ name, setup, want string }{
+		{"fresh", "", "migrate up"},
+		{"current", "", ""},
+		{"behind", "DELETE FROM schema_migrations WHERE version=2", "migrate up"},
+		{"ahead", "INSERT INTO schema_migrations(version,name,checksum) VALUES(3,'next','unknown')", "release/database pairing"},
+		{"hole", "DELETE FROM schema_migrations WHERE version=1", "older than applied"},
+		{"modified", "UPDATE schema_migrations SET checksum='changed' WHERE version=1", "was changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := newIntegrationSchemaPool(t)
+			ctx := t.Context()
+			files := integrationMigrationFixture()
+			if tc.name != "fresh" {
+				_, err := Migrate(ctx, pool, files, "migrations")
+				require.NoError(t, err)
+			}
+			if tc.setup != "" {
+				_, err := pool.Exec(ctx, tc.setup)
+				require.NoError(t, err)
+			}
+			before, err := AppliedMigrations(ctx, pool)
+			require.NoError(t, err)
+			err = VerifyMigrationHistory(ctx, pool, files, "migrations")
+			if tc.want == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tc.want)
+			}
+			after, err := AppliedMigrations(ctx, pool)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+			if tc.name == "fresh" {
+				var absent bool
+				require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass('schema_migrations') IS NULL").Scan(&absent))
+				assert.True(t, absent)
+			}
+		})
+	}
+}
+
 func TestMigrateRejectsChangedMigration(t *testing.T) {
 	pool := newIntegrationSchemaPool(t)
 	ctx := context.Background()
